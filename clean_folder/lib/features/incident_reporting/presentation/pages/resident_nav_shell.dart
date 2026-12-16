@@ -16,9 +16,19 @@ import 'package:community_safety_app/l10n/app_localizations.dart';
 class ResidentNavShell extends StatefulWidget {
   final int initialIndex;
 
+  /// Test-only overrides for the four tabs (Home, Reports, Map, Settings).
+  @visibleForTesting
+  final List<Widget>? tabOverrides;
+
+  /// Test-only override for the pushed Report Incident page.
+  @visibleForTesting
+  final WidgetBuilder? reportPageBuilder;
+
   const ResidentNavShell({
     super.key,
     this.initialIndex = 0,
+    this.tabOverrides,
+    this.reportPageBuilder,
   });
 
   /// Allows any child widget or drawer to switch tabs programmatically
@@ -29,12 +39,22 @@ class ResidentNavShell extends StatefulWidget {
     }
   }
 
+  /// Opens the report flow through the shell so any background map tab is
+  /// unmounted while reporting. Returns false if no shell is above [context].
+  static bool openReportIncident(BuildContext context) {
+    final state = context.findAncestorStateOfType<_ResidentNavShellState>();
+    if (state == null) return false;
+    state._openReportIncidentFlow();
+    return true;
+  }
+
   @override
   State<ResidentNavShell> createState() => _ResidentNavShellState();
 }
 
 class _ResidentNavShellState extends State<ResidentNavShell> {
   late int _currentIndex;
+  bool _isReportFlowOpen = false;
 
   @override
   void initState() {
@@ -50,17 +70,27 @@ class _ResidentNavShellState extends State<ResidentNavShell> {
     }
   }
 
-  void _openReportIncidentFlow() {
+  Future<void> _openReportIncidentFlow() async {
     HapticFeedback.mediumImpact();
-    Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (_) => BlocProvider.value(
-          value: sl<IncidentBloc>(),
-          child: const ReportIncidentPage(),
+    // Unmount any background GoogleMap tab while reporting so mobile browsers
+    // (especially iOS Safari) never hold multiple WebGL map contexts at once.
+    setState(() => _isReportFlowOpen = true);
+    try {
+      await Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: widget.reportPageBuilder ??
+              (_) => BlocProvider.value(
+                    value: sl<IncidentBloc>(),
+                    child: const ReportIncidentPage(),
+                  ),
         ),
-      ),
-    );
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _isReportFlowOpen = false);
+      }
+    }
   }
 
   @override
@@ -75,11 +105,13 @@ class _ResidentNavShellState extends State<ResidentNavShell> {
             backgroundColor: Colors.transparent,
             body: IndexedStack(
               index: _currentIndex,
-              children: const [
-                DashboardPage(),
-                MyReportsPage(isRootTab: true),
-                MapsPage(isRootTab: true),
-                SettingsPage(isRootTab: true),
+              children: [
+                widget.tabOverrides?[0] ?? const DashboardPage(),
+                widget.tabOverrides?[1] ?? const MyReportsPage(isRootTab: true),
+                (_currentIndex == 2 && !_isReportFlowOpen)
+                    ? (widget.tabOverrides?[2] ?? const MapsPage(isRootTab: true))
+                    : const SizedBox.shrink(),
+                widget.tabOverrides?[3] ?? const SettingsPage(isRootTab: true),
               ],
             ),
             bottomNavigationBar: NeoBottomNav(

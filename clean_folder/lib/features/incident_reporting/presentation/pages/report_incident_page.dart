@@ -141,6 +141,7 @@ class _ReportIncidentPageState extends State<ReportIncidentPage> {
 
   bool _isLocating = false;
   bool _isDraggingPin = false;
+  bool _isLocationPickerOpen = false;
 
   @override
   void initState() {
@@ -385,34 +386,46 @@ class _ReportIncidentPageState extends State<ReportIncidentPage> {
   /// The full-screen map with search. Whatever place is chosen there becomes
   /// the report's pin and address.
   Future<void> _openLocationPicker({bool search = false}) async {
-    final picked = await Navigator.of(context).push<AppCoordinate>(
-      MaterialPageRoute(
-        builder: (_) => LocationPickerPage(
-          initial: LatLng(
-            _latitude ?? _defaultMoonwalkCenter.latitude,
-            _longitude ?? _defaultMoonwalkCenter.longitude,
-          ),
-          initialAddress: _resolvedAddress,
-          focusSearch: search,
-        ),
-      ),
-    );
-    if (picked == null || !mounted) return;
+    // Release the inline mini-map before opening the full-screen map so iOS
+    // Safari never holds two Google Maps WebGL contexts simultaneously.
     setState(() {
-      _latitude = picked.latitude;
-      _longitude = picked.longitude;
+      _isLocationPickerOpen = true;
+      _miniMapController = null;
+    });
+    AppCoordinate? picked;
+    try {
+      picked = await Navigator.of(context).push<AppCoordinate>(
+        MaterialPageRoute(
+          builder: (_) => LocationPickerPage(
+            initial: LatLng(
+              _latitude ?? _defaultMoonwalkCenter.latitude,
+              _longitude ?? _defaultMoonwalkCenter.longitude,
+            ),
+            initialAddress: _resolvedAddress,
+            focusSearch: search,
+          ),
+        ),
+      );
+    } finally {
+      if (mounted && picked == null) {
+        setState(() => _isLocationPickerOpen = false);
+      }
+    }
+    if (picked == null || !mounted) return;
+    final chosen = picked;
+    setState(() {
+      _latitude = chosen.latitude;
+      _longitude = chosen.longitude;
       _coordinatesController.text =
-          "${picked.latitude.toStringAsFixed(6)}, ${picked.longitude.toStringAsFixed(6)}";
-      _resolvedAddress = picked.address ?? _resolvedAddress;
-      if (picked.sector != null && picked.sector!.isNotEmpty) {
-        _resolvedSector = picked.sector;
-        _selectedBarangay = picked.sector!;
+          "${chosen.latitude.toStringAsFixed(6)}, ${chosen.longitude.toStringAsFixed(6)}";
+      _resolvedAddress = chosen.address ?? _resolvedAddress;
+      if (chosen.sector != null && chosen.sector!.isNotEmpty) {
+        _resolvedSector = chosen.sector;
+        _selectedBarangay = chosen.sector!;
       }
       _isReverseGeocoding = false;
+      _isLocationPickerOpen = false;
     });
-    _miniMapController?.animateCamera(
-      CameraUpdate.newLatLngZoom(LatLng(picked.latitude, picked.longitude), 17),
-    );
   }
 
   void _showFormError(String message) {
@@ -2395,7 +2408,10 @@ class _ReportIncidentPageState extends State<ReportIncidentPage> {
               ),
               child: Stack(
                 children: [
-                  GoogleMap(
+                  if (_isLocationPickerOpen)
+                    Container(color: AppColors.surface)
+                  else
+                    GoogleMap(
                     gestureRecognizers: <Factory<OneSequenceGestureRecognizer>>{
                       Factory<OneSequenceGestureRecognizer>(
                         () => EagerGestureRecognizer(),

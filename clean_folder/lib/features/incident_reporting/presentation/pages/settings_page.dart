@@ -26,7 +26,6 @@ import 'package:community_safety_app/features/auth/domain/repositories/auth_repo
 import 'package:community_safety_app/features/auth/presentation/bloc/auth_bloc.dart';
 import 'package:community_safety_app/features/auth/presentation/bloc/auth_event.dart';
 import 'package:community_safety_app/features/auth/presentation/bloc/auth_state.dart';
-import 'package:community_safety_app/features/auth/presentation/pages/welcome_page.dart';
 import 'package:community_safety_app/features/incident_reporting/presentation/pages/emergency_hotlines_page.dart';
 import 'package:community_safety_app/core/utils/localized_labels.dart';
 import 'package:community_safety_app/core/theme/app_theme.dart';
@@ -607,13 +606,9 @@ class _SettingsPageState extends State<SettingsPage> {
                       Navigator.pop(ctx);
                       if (!isSevereDestructive) {
                         context.read<AuthBloc>().add(const LogoutRequested());
-                        Navigator.pushAndRemoveUntil(
-                          context,
-                          MaterialPageRoute(
-                            builder: (context) => const WelcomePage(),
-                          ),
-                          (route) => false,
-                        );
+                        if (Navigator.of(context).canPop()) {
+                          Navigator.of(context).popUntil((route) => route.isFirst);
+                        }
                       } else {
                         // Permanently Delete Account (RA 10173 Compliance)
                         final user = FirebaseAuth.instance.currentUser;
@@ -641,13 +636,9 @@ class _SettingsPageState extends State<SettingsPage> {
 
                           if (!mounted) return;
                           context.read<AuthBloc>().add(const LogoutRequested());
-                          Navigator.pushAndRemoveUntil(
-                            context,
-                            MaterialPageRoute(
-                              builder: (context) => const WelcomePage(),
-                            ),
-                            (route) => false,
-                          );
+                          if (Navigator.of(context).canPop()) {
+                            Navigator.of(context).popUntil((route) => route.isFirst);
+                          }
 
                           ScaffoldMessenger.of(context).showSnackBar(
                             SnackBar(

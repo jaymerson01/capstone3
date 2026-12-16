@@ -58,4 +58,24 @@ void main() {
     expect(url, _cloudUrl);
     expectPhotoUpload(sent.single, filename: 'evidence_photo.jpg');
   }, skip: kIsWeb ? 'Browsers have no files on disk' : false);
+
+  test('strips APP1 EXIF/GPS metadata from JPEG bytes before upload', () {
+    // SOI + APP1 ("Exif\0\0GPS") + SOS + EOI
+    final exifPayload = utf8.encode('Exif\x00\x00GPS_LAT_14.48');
+    final segLen = 2 + exifPayload.length;
+    final jpegWithExif = Uint8List.fromList([
+      0xFF, 0xD8,
+      0xFF, 0xE1, (segLen >> 8) & 0xFF, segLen & 0xFF, ...exifPayload,
+      0xFF, 0xDA, 0x00, 0x08, 0x01, 0x02, 0x03, 0x04,
+      0xFF, 0xD9,
+    ]);
+
+    final stripped = CameraServiceImpl.stripJpegExif(jpegWithExif);
+    final decoded = latin1.decode(stripped);
+
+    expect(decoded, isNot(contains('Exif')));
+    expect(decoded, isNot(contains('GPS_LAT_14.48')));
+    expect(stripped.sublist(0, 2), [0xFF, 0xD8]);
+    expect(stripped.sublist(stripped.length - 2), [0xFF, 0xD9]);
+  });
 }

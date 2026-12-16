@@ -4,7 +4,6 @@ import 'package:community_safety_app/features/auth/presentation/bloc/auth_bloc.d
 import 'package:community_safety_app/features/auth/presentation/bloc/auth_event.dart';
 import 'package:community_safety_app/core/theme/app_colors.dart';
 import 'package:community_safety_app/features/incident_reporting/presentation/pages/report_incident_page.dart';
-import 'package:community_safety_app/features/auth/presentation/pages/welcome_page.dart';
 import 'package:community_safety_app/core/services/injection_container.dart';
 import 'package:community_safety_app/features/incident/presentation/bloc/incident_bloc.dart';
 import 'package:community_safety_app/features/incident_reporting/presentation/pages/resident_nav_shell.dart';
@@ -202,15 +201,17 @@ class _SideMenuState extends State<SideMenu> {
                   Navigator.pop(context);
                 } else if (destination == _MenuDestination.reportIncident) {
                   Navigator.pop(context);
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (context) => BlocProvider.value(
-                        value: sl<IncidentBloc>(),
-                        child: const ReportIncidentPage(),
+                  if (!ResidentNavShell.openReportIncident(context)) {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (context) => BlocProvider.value(
+                          value: sl<IncidentBloc>(),
+                          child: const ReportIncidentPage(),
+                        ),
                       ),
-                    ),
-                  );
+                    );
+                  }
                 } else if (destination == _MenuDestination.myReports) {
                   ResidentNavShell.switchTab(context, 1);
                   Navigator.pop(context);
@@ -223,12 +224,9 @@ class _SideMenuState extends State<SideMenu> {
                 } else if (destination == _MenuDestination.logout) {
                   Navigator.pop(context);
                   context.read<AuthBloc>().add(const LogoutRequested());
-
-                  Navigator.pushAndRemoveUntil(
-                    context,
-                    MaterialPageRoute(builder: (context) => const WelcomePage()),
-                    (route) => false,
-                  );
+                  if (Navigator.of(context).canPop()) {
+                    Navigator.of(context).popUntil((route) => route.isFirst);
+                  }
                 }
               },
             ),

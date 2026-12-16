@@ -155,7 +155,9 @@ class _EmailVerificationPageState extends State<EmailVerificationPage>
         );
 
         context.read<AuthBloc>().add(const AuthCheckRequested());
-        Navigator.of(context).pushNamedAndRemoveUntil('/dashboard', (r) => false);
+        if (Navigator.of(context).canPop()) {
+          Navigator.of(context).popUntil((route) => route.isFirst);
+        }
       } else {
         if (!mounted) return;
         messenger.showSnackBar(
@@ -320,7 +322,9 @@ class _EmailVerificationPageState extends State<EmailVerificationPage>
       }
       if (!mounted) return;
       context.read<AuthBloc>().add(const AuthCheckRequested());
-      Navigator.of(context).pushNamedAndRemoveUntil('/dashboard', (r) => false);
+      if (Navigator.of(context).canPop()) {
+        Navigator.of(context).popUntil((route) => route.isFirst);
+      }
     }
   }
 

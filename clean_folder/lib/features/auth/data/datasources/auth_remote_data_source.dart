@@ -215,7 +215,19 @@ class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
 
   @override
   Future<UserModel?> getCurrentUser() async {
-    final firebaseUser = _firebaseAuth.currentUser;
+    User? firebaseUser = _firebaseAuth.currentUser;
+    if (firebaseUser == null && kIsWeb) {
+      // On Flutter Web, Firebase Auth restores the persisted IndexedDB session
+      // asynchronously right after initializeApp(); wait briefly for the first
+      // emission so cold reloads do not falsely treat a signed-in user as
+      // signed out.
+      try {
+        firebaseUser = await _firebaseAuth
+            .authStateChanges()
+            .first
+            .timeout(const Duration(seconds: 3));
+      } catch (_) {}
+    }
     if (firebaseUser == null) return null;
 
     UserModel? onlineUser;

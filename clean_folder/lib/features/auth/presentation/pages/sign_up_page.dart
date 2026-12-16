@@ -92,7 +92,11 @@ class _SignUpPageState extends State<SignUpPage> with TickerProviderStateMixin {
             }
           } else {
             if (context.mounted) {
-              Navigator.pushReplacementNamed(context, '/dashboard');
+              if (Navigator.of(context).canPop()) {
+                Navigator.of(context).popUntil((route) => route.isFirst);
+              } else {
+                Navigator.pushReplacementNamed(context, '/dashboard');
+              }
             }
           }
         }

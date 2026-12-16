@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
 import 'package:community_safety_app/core/config/app_config.dart';
 import 'package:http/http.dart' as http;
@@ -102,7 +103,7 @@ class CameraServiceImpl implements CameraService {
     const maxRetries = 3;
     for (int attempt = 1; attempt <= maxRetries; attempt++) {
       try {
-        final part = await _filePart(file);
+        final part = await _filePart(file, isVideo: isVideo);
         final fileSizeKB = (part.length / 1024).toStringAsFixed(1);
         debugPrint(
             "Uploading ${isVideo ? 'video' : 'image'} ($fileSizeKB KB) to Cloudinary ($cloudName) [Attempt $attempt/$maxRetries]...");
@@ -155,17 +156,98 @@ class CameraServiceImpl implements CameraService {
     return file.uri.toString();
   }
 
-  Future<http.MultipartFile> _filePart(File file) async {
-    if (!uploadFromBytes) {
+  Future<http.MultipartFile> _filePart(File file, {required bool isVideo}) async {
+    if (isVideo && !uploadFromBytes) {
       return http.MultipartFile.fromPath('file', file.path);
     }
-    final picked = _webPicks[file.path]?.file ?? XFile(file.path);
-    final bytes = await picked.readAsBytes();
+
+    final Uint8List rawBytes;
+    final String filename;
+    if (!uploadFromBytes) {
+      rawBytes = await file.readAsBytes();
+      final parts = file.path.split(RegExp(r'[/\\]'));
+      filename = parts.isNotEmpty && parts.last.isNotEmpty ? parts.last : 'evidence';
+    } else {
+      final picked = _webPicks[file.path]?.file ?? XFile(file.path);
+      rawBytes = await picked.readAsBytes();
+      final rawName = picked.name;
+      final parts = rawName.split(RegExp(r'[/\\]'));
+      final cleanName = parts.isNotEmpty ? parts.last : '';
+      filename = cleanName.isNotEmpty ? cleanName : 'evidence';
+    }
+
+    final payloadBytes = isVideo ? rawBytes : stripJpegExif(rawBytes);
     // Cloudinary only treats the part as an upload when it has a filename.
     return http.MultipartFile.fromBytes(
       'file',
-      bytes,
-      filename: picked.name.isNotEmpty ? picked.name : 'evidence',
+      payloadBytes,
+      filename: filename,
     );
+  }
+
+  /// Strips APP1 (EXIF/GPS/XMP, 0xFFE1) and APP13 (IPTC, 0xFFED) metadata
+  /// segments from JPEG payloads before upload so reporter GPS coordinates
+  /// and device details are never leaked in stored evidence photos.
+  @visibleForTesting
+  static Uint8List stripJpegExif(Uint8List bytes) {
+    if (bytes.length < 4 || bytes[0] != 0xFF || bytes[1] != 0xD8) {
+      return bytes;
+    }
+
+    final out = BytesBuilder(copy: false)..add([0xFF, 0xD8]);
+    int pos = 2;
+
+    while (pos + 1 < bytes.length) {
+      if (bytes[pos] != 0xFF) {
+        out.add(bytes.sublist(pos));
+        return out.toBytes();
+      }
+
+      // Skip fill bytes (0xFF padding)
+      while (pos + 1 < bytes.length && bytes[pos + 1] == 0xFF) {
+        pos++;
+      }
+      if (pos + 1 >= bytes.length) {
+        out.add(bytes.sublist(pos));
+        return out.toBytes();
+      }
+
+      final marker = bytes[pos + 1];
+
+      // Start of Scan (0xDA) or End of Image (0xD9): copy remainder verbatim
+      if (marker == 0xDA || marker == 0xD9) {
+        out.add(bytes.sublist(pos));
+        return out.toBytes();
+      }
+
+      // Standalone markers without length (TEM=0x01, RST0..RST7=0xD0..0xD7)
+      if (marker == 0x01 || (marker >= 0xD0 && marker <= 0xD7)) {
+        out.add([0xFF, marker]);
+        pos += 2;
+        continue;
+      }
+
+      if (pos + 3 >= bytes.length) {
+        out.add(bytes.sublist(pos));
+        return out.toBytes();
+      }
+
+      final segmentLength = (bytes[pos + 2] << 8) | bytes[pos + 3];
+      if (segmentLength < 2 || pos + 2 + segmentLength > bytes.length) {
+        out.add(bytes.sublist(pos));
+        return out.toBytes();
+      }
+
+      // Drop APP1 (EXIF/XMP) and APP13 (IPTC) metadata blocks
+      if (marker == 0xE1 || marker == 0xED) {
+        pos += 2 + segmentLength;
+        continue;
+      }
+
+      out.add(bytes.sublist(pos, pos + 2 + segmentLength));
+      pos += 2 + segmentLength;
+    }
+
+    return out.toBytes();
   }
 }

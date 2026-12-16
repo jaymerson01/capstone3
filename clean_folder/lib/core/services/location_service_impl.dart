@@ -104,6 +104,12 @@ class LocationServiceImpl implements LocationService {
           'Could not acquire GPS fix. Please ensure you have GPS turned on and a clear signal.');
     }
 
+    if (!kIsWeb && position.isMocked) {
+      debugPrint('[LocationService] Rejected mocked GPS position.');
+      throw const LocationServiceException('mock-location',
+          'Mock or spoofed GPS locations cannot be used for incident reporting.');
+    }
+
     final lat = position.latitude;
     final lng = position.longitude;
 

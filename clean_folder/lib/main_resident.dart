@@ -139,11 +139,11 @@ class ResQResidentApp extends StatelessWidget {
             theme: AppTheme.resident(),
         home: const ResidentAuthWrapper(),
         routes: {
-          '/welcome': (context) => const WelcomePage(),
+          '/welcome': (context) => const ResidentAuthWrapper(),
           '/login': (context) => const LoginPage(),
           '/sign-up': (context) => const SignUpPage(),
           '/email-verification': (context) => const EmailVerificationPage(),
-          '/dashboard': (context) => const ResidentNavShell(),
+          '/dashboard': (context) => const ResidentAuthWrapper(),
           '/report-incident': (context) => const ReportIncidentPage(),
           '/my-reports': (context) => const MyReportsPage(),
           '/maps': (context) => const MapsPage(),
@@ -200,24 +200,16 @@ class ResidentAuthWrapper extends StatelessWidget {
         }
       },
       builder: (context, state) {
+        if (state is AuthInitial || state is AuthLoading) {
+          return const _ResidentAuthLoadingScreen();
+        }
+
         if (state is Authenticated && !state.user.isAdmin && !state.user.isResponder) {
           final isVerified = (FirebaseAuth.instance.currentUser?.emailVerified ?? false) || state.user.isVerified;
           if (!isVerified) {
             return EmailVerificationPage(user: state.user);
           }
 
-          // Sync device token immediately if user is already logged in and verified
-          sl<FCMService>().syncUserToken(state.user.id);
-          NotificationService().startForegroundNotificationListener(
-            userId: state.user.id,
-            onNotificationReceived: (title, body, incidentId) {
-              sl<FCMService>().showLocalNotification(
-                title: title,
-                body: body,
-                incidentId: incidentId,
-              );
-            },
-          );
           return TermsGate(
             user: state.user,
             child: VerificationWatcher(
@@ -234,6 +226,49 @@ class ResidentAuthWrapper extends StatelessWidget {
 
         return const WelcomePage();
       },
+    );
+  }
+}
+
+/// Shown while Firebase restores a persisted session so reloads never flash
+/// [WelcomePage] before resolving into [ResidentNavShell].
+class _ResidentAuthLoadingScreen extends StatelessWidget {
+  const _ResidentAuthLoadingScreen();
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: AppColors.background,
+      body: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ClipOval(
+              child: Image.asset(
+                'assets/images/logo.png',
+                width: 72,
+                height: 72,
+                fit: BoxFit.cover,
+                errorBuilder: (_, _, _) => Container(
+                  width: 72,
+                  height: 72,
+                  color: AppColors.primary,
+                  child: const Icon(Icons.shield, color: Colors.white, size: 36),
+                ),
+              ),
+            ),
+            const SizedBox(height: 18),
+            SizedBox(
+              width: 26,
+              height: 26,
+              child: CircularProgressIndicator(
+                strokeWidth: 2.5,
+                color: AppColors.primary,
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

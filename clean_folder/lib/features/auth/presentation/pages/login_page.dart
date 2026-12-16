@@ -91,7 +91,7 @@ class _LoginPageState extends State<LoginPage> with TickerProviderStateMixin {
             );
           }
         } else if (state is Authenticated) {
-          if (state.user.isAdmin) {
+          if (state.user.isAdmin || state.user.isResponder) {
             context.read<AuthBloc>().add(const LogoutRequested());
             AuthModals.showAdminAccountBlocked(context);
             return;
@@ -99,7 +99,11 @@ class _LoginPageState extends State<LoginPage> with TickerProviderStateMixin {
 
           final isVerified = (FirebaseAuth.instance.currentUser?.emailVerified ?? false) || state.user.isVerified;
           if (!isVerified) {
-            Navigator.pushReplacementNamed(context, '/email-verification');
+            if (Navigator.of(context).canPop()) {
+              Navigator.of(context).popUntil((route) => route.isFirst);
+            } else {
+              Navigator.pushReplacementNamed(context, '/email-verification');
+            }
             return;
           }
           await showDialog(
@@ -108,7 +112,11 @@ class _LoginPageState extends State<LoginPage> with TickerProviderStateMixin {
             builder: (_) => _SuccessDialog(),
           );
           if (context.mounted) {
-            Navigator.pushReplacementNamed(context, '/dashboard');
+            if (Navigator.of(context).canPop()) {
+              Navigator.of(context).popUntil((route) => route.isFirst);
+            } else {
+              Navigator.pushReplacementNamed(context, '/dashboard');
+            }
           }
         }
       },
