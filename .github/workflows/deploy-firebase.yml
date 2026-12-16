@@ -1,0 +1,77 @@
+name: Deploy to Firebase Hosting
+
+# Builds the resident app (/), admin portal (/admin/) and responder portal
+# (/responder/) on GitHub's servers and deploys them to Firebase Hosting:
+#   https://resq-community-safety.web.app
+#   https://resq-community-safety.web.app/admin/
+#   https://resq-community-safety.web.app/responder/
+#
+# Requires one repository secret:
+#   FIREBASE_SERVICE_ACCOUNT — JSON key for a Google Cloud service account
+#   on project `resq-community-safety` with the Firebase Hosting Admin role.
+#
+# The site is public, so it is built without the Gemini key (.env is left
+# empty, and firebase.json ignores hidden files).
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: firebase-hosting
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: clean_folder
+    steps:
+      - name: Check Firebase service account secret
+        env:
+          FIREBASE_SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          if [ -z "$FIREBASE_SA" ]; then
+            echo "::error::Missing FIREBASE_SERVICE_ACCOUNT repository secret. Add a Firebase service account JSON key under Settings -> Secrets and variables -> Actions."
+            exit 1
+          fi
+
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.47.7
+          cache: true
+
+      - name: Create an empty .env (no keys on a public site)
+        run: touch .env
+
+      - run: flutter pub get
+
+      - name: Build the admin portal
+        run: |
+          flutter build web --release -t lib/main_admin.dart --base-href /admin/
+          mv build/web build/admin_site
+
+      - name: Build the responder portal
+        run: |
+          flutter build web --release -t lib/main_responder.dart --base-href /responder/
+          mv build/web build/responder_site
+
+      - name: Build the resident web app, with the portals under /admin/ and /responder/
+        run: |
+          flutter build web --release -t lib/main_resident.dart --base-href /
+          mv build/admin_site build/web/admin
+          mv build/responder_site build/web/responder
+
+      - name: Deploy to Firebase Hosting
+        uses: FirebaseExtended/action-hosting-deploy@v0
+        with:
+          repoToken: ${{ secrets.GITHUB_TOKEN }}
+          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          channelId: live
+          projectId: resq-community-safety
+          entryPoint: clean_folder
