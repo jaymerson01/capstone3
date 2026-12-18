@@ -8,6 +8,9 @@ class SafetyKitsProvider {
     String category,
   ) {
     switch (category) {
+      // Report Incident saves the full category names; the short names are
+      // kept for reports saved by older versions of the app.
+      case 'Fire Incident':
       case 'Fire':
         return [
           l10n.kitFire1,
@@ -15,6 +18,7 @@ class SafetyKitsProvider {
           l10n.kitFire3,
           l10n.kitFire4,
         ];
+      case 'Flood / Calamity':
       case 'Flood/Typhoon':
         return [
           l10n.kitFlood1,
