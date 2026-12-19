@@ -192,6 +192,9 @@ class IncidentModel extends IncidentEntity {
     DateTime? responderStatusAt,
     String? responderNotes,
     String? responderPhotoUrl,
+    String? resolutionOutcome,
+    String? responderQuickUpdate,
+    String? responderReleaseReason,
     String? reporterPhone,
   }) {
     return IncidentModel(
@@ -236,6 +239,9 @@ class IncidentModel extends IncidentEntity {
       responderStatusAt: responderStatusAt ?? this.responderStatusAt,
       responderNotes: responderNotes ?? this.responderNotes,
       responderPhotoUrl: responderPhotoUrl ?? this.responderPhotoUrl,
+      resolutionOutcome: resolutionOutcome ?? this.resolutionOutcome,
+      responderQuickUpdate: responderQuickUpdate ?? this.responderQuickUpdate,
+      responderReleaseReason: responderReleaseReason ?? this.responderReleaseReason,
       reporterPhone: reporterPhone ?? this.reporterPhone,
     );
   }
@@ -277,6 +283,9 @@ class IncidentModel extends IncidentEntity {
     super.responderStatusAt,
     super.responderNotes,
     super.responderPhotoUrl,
+    super.resolutionOutcome,
+    super.responderQuickUpdate,
+    super.responderReleaseReason,
     super.reporterPhone,
     this.isReportingOnBehalf = false,
     this.victimName,
@@ -408,6 +417,9 @@ class IncidentModel extends IncidentEntity {
       responderStatusAt: readTime('responderStatusAt'),
       responderNotes: data['responderNotes'] as String?,
       responderPhotoUrl: data['responderPhotoUrl'] as String?,
+      resolutionOutcome: data['resolutionOutcome'] as String?,
+      responderQuickUpdate: data['responderQuickUpdate'] as String?,
+      responderReleaseReason: data['responderReleaseReason'] as String?,
     );
   }
 

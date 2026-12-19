@@ -491,17 +491,99 @@ class IncidentRepositoryImpl implements IncidentRepository {
   /// (their `users` document) where the report itself lacks them.
   @override
   Future<void> assignResponder(String id, {String? responderId, String? responderName}) async {
-    await firestore.collection('incidents').doc(id).update(responderId == null
+    final ref = firestore.collection('incidents').doc(id);
+    String ticket = '';
+    String category = 'Incident';
+    String reporterId = '';
+    String? previousResponderId;
+
+    try {
+      final snap = await ref.get();
+      if (snap.exists) {
+        final data = snap.data() ?? const <String, dynamic>{};
+        previousResponderId = data['assignedResponderId'] as String?;
+        category = data['category'] as String? ?? 'Incident';
+        reporterId = (data['reporterId'] as String?)?.isNotEmpty == true
+            ? data['reporterId'] as String
+            : (data['userId'] as String? ?? '');
+        ticket = IncidentModel.fromFirestore(snap).ticketNumber;
+      }
+    } catch (e) {
+      debugPrint('[IncidentRepository] Could not read incident before assign: $e');
+    }
+
+    await ref.update(responderId == null
         ? {
             'assignedResponderId': FieldValue.delete(),
             'assignedResponderName': FieldValue.delete(),
             'assignedAt': FieldValue.delete(),
+            'responderStatus': FieldValue.delete(),
+            'responderStatusAt': FieldValue.delete(),
+            'updatedAt': FieldValue.serverTimestamp(),
           }
         : {
             'assignedResponderId': responderId,
             'assignedResponderName': responderName,
             'assignedAt': FieldValue.serverTimestamp(),
+            'responderStatus': FieldValue.delete(),
+            'responderStatusAt': FieldValue.delete(),
+            'updatedAt': FieldValue.serverTimestamp(),
           });
+
+    // Clear any stale live tracking pin when unassigning or changing responder.
+    if (responderId == null || previousResponderId != responderId) {
+      try {
+        await ref.collection('tracking').doc('responder').delete();
+      } catch (_) {}
+    }
+
+    final ticketLabel = ticket.isNotEmpty ? 'Ticket $ticket · ' : '';
+    final displayResponder = (responderName != null && responderName.trim().isNotEmpty)
+        ? responderName.trim()
+        : 'Barangay Responder';
+
+    // Best-effort notifications to responder and reporter.
+    try {
+      final notifier = NotificationService();
+      if (responderId != null && responderId.isNotEmpty) {
+        await notifier.sendNotification(
+          recipientId: responderId,
+          title: 'New dispatch assignment',
+          message: '$ticketLabel$category',
+          type: 'responder_assigned',
+          incidentId: id,
+        );
+        if (reporterId.isNotEmpty) {
+          await notifier.sendNotification(
+            recipientId: reporterId,
+            title: 'May nakatalagang responder · Responder assigned',
+            message: '$ticketLabel$displayResponder has been assigned.',
+            type: 'status_change',
+            incidentId: id,
+          );
+        }
+      }
+    } catch (e) {
+      debugPrint('[IncidentRepository] Dispatch notification notice: $e');
+    }
+
+    // Best-effort audit log entry.
+    try {
+      final admin = await resolveActingAdmin(firestore: firestore);
+      final details = responderId == null
+          ? 'Unassigned responder from incident ${ticket.isNotEmpty ? ticket : '#$id'}'
+          : 'Assigned $displayResponder to incident ${ticket.isNotEmpty ? ticket : '#$id'} ($category)';
+      final log = AuditLogModel(
+        id: '',
+        timestamp: DateTime.now(),
+        adminName: admin.name,
+        adminEmail: admin.email,
+        actionType: 'Responder Dispatch',
+        details: details,
+        targetId: id,
+      );
+      await firestore.collection('audit_logs').add(log.toFirestore());
+    } catch (_) {}
   }
 
   @override
@@ -693,6 +775,21 @@ class IncidentRepositoryImpl implements IncidentRepository {
           await localBox.put(id, updated);
         }
       }
+    }
+
+    // Clear stale live tracking pin when an incident is resolved or closed.
+    if (normalizedStatus == 'resolved' ||
+        normalizedStatus == 'solved' ||
+        normalizedStatus == 'archived' ||
+        normalizedStatus == 'spam') {
+      try {
+        await firestore
+            .collection('incidents')
+            .doc(id)
+            .collection('tracking')
+            .doc('responder')
+            .delete();
+      } catch (_) {}
     }
 
     // Dispatch in-app notification to the original author

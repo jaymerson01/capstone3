@@ -7,6 +7,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:community_safety_app/core/services/camera_service.dart';
 import 'package:community_safety_app/core/services/injection_container.dart';
 import 'package:community_safety_app/core/theme/admin_colors.dart';
+import 'package:community_safety_app/core/utils/departments.dart';
 import 'package:community_safety_app/core/utils/moonwalk_area.dart';
 import 'package:community_safety_app/features/admin_dashboard/presentation/widgets/admin_ui.dart';
 import 'package:community_safety_app/features/auth/domain/entities/user_entity.dart';
@@ -105,32 +106,202 @@ class _ResponderReportPageState extends State<ResponderReportPage> {
 
   Future<void> _resolve(IncidentModel report) async {
     final notes = TextEditingController(text: _notes.text);
+    String selectedOutcome = ResponderRepository.resolutionOutcomes.first;
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AdminDialog(
-        title: 'Mark as resolved?',
-        icon: Icons.task_alt_rounded,
-        tone: AdminTone.green,
-        maxWidth: 440,
-        actions: [
-          AdminButton(label: 'Cancel', style: AdminButtonStyle.ghost, onPressed: () => Navigator.pop(ctx, false)),
-          AdminButton(label: 'Resolved', icon: Icons.check_rounded, onPressed: () => Navigator.pop(ctx, true)),
-        ],
-        child: TextField(
-          controller: notes,
-          maxLines: 4,
-          style: adminInputText,
-          decoration: adminInputDecoration(hint: 'What was done? (shared with the admin desk)'),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AdminDialog(
+          title: 'Mark as resolved?',
+          icon: Icons.task_alt_rounded,
+          tone: AdminTone.green,
+          maxWidth: 460,
+          actions: [
+            AdminButton(label: 'Cancel', style: AdminButtonStyle.ghost, onPressed: () => Navigator.pop(ctx, false)),
+            AdminButton(label: 'Resolved', icon: Icons.check_rounded, onPressed: () => Navigator.pop(ctx, true)),
+          ],
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const AdminFieldLabel('RESOLUTION OUTCOME'),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final outcome in ResponderRepository.resolutionOutcomes)
+                    AdminChoiceChip(
+                      label: outcome,
+                      selected: selectedOutcome == outcome,
+                      onTap: () => setDialogState(() => selectedOutcome = outcome),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              const AdminFieldLabel('AFTER-ACTION NOTES'),
+              TextField(
+                controller: notes,
+                maxLines: 4,
+                style: adminInputText,
+                decoration: adminInputDecoration(hint: 'What was done? (shared with the admin desk)'),
+              ),
+            ],
+          ),
         ),
       ),
     );
+    final notesText = notes.text;
+    notes.dispose();
     if (confirmed != true) return;
-    await _run(() => widget.repository.resolve(report, name: _name, notes: notes.text), done: 'Report resolved.');
+    await _run(
+      () => widget.repository.resolve(
+        report,
+        name: _name,
+        notes: notesText,
+        resolutionOutcome: selectedOutcome,
+      ),
+      done: 'Report resolved ($selectedOutcome).',
+    );
+  }
+
+  Future<void> _requestBackup(IncidentModel report) async {
+    final currentIds = report.departments.map((d) => d.id).toSet();
+    final available = Department.values.where((d) => !currentIds.contains(d.id)).toList();
+    if (available.isEmpty) {
+      _toast('All departments are already assigned to this report.', AdminColors.cyan);
+      return;
+    }
+    final chosen = await showDialog<Department>(
+      context: context,
+      builder: (ctx) => AdminDialog(
+        title: 'Request Backup',
+        subtitle: 'Add another department to ${report.ticketNumber}',
+        icon: Icons.group_add_rounded,
+        tone: AdminTone.orange,
+        maxWidth: 420,
+        actions: [
+          AdminButton(label: 'Cancel', style: AdminButtonStyle.ghost, onPressed: () => Navigator.pop(ctx)),
+        ],
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (final dept in available) ...[
+              AdminButton(
+                label: dept.label,
+                icon: dept.icon,
+                style: AdminButtonStyle.slate,
+                expand: true,
+                onPressed: () => Navigator.pop(ctx, dept),
+              ),
+              const SizedBox(height: 8),
+            ],
+          ],
+        ),
+      ),
+    );
+    if (chosen == null) return;
+    await _run(
+      () => widget.repository.requestBackup(report, backupDept: chosen, name: _name),
+      done: 'Requested ${chosen.label} backup.',
+    );
+  }
+
+  Future<void> _releaseToQueue(IncidentModel report) async {
+    final reasonController = TextEditingController();
+    String? validationError;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AdminDialog(
+          title: 'Release back to queue?',
+          subtitle: 'Another responder or dispatcher will pick up this report.',
+          icon: Icons.assignment_return_rounded,
+          tone: AdminTone.orange,
+          maxWidth: 440,
+          actions: [
+            AdminButton(label: 'Cancel', style: AdminButtonStyle.ghost, onPressed: () => Navigator.pop(ctx, false)),
+            AdminButton(
+              label: 'Release',
+              icon: Icons.undo_rounded,
+              onPressed: () {
+                if (reasonController.text.trim().length < 5) {
+                  setDialogState(() => validationError = 'Please enter a reason (at least 5 characters).');
+                  return;
+                }
+                Navigator.pop(ctx, true);
+              },
+            ),
+          ],
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              TextField(
+                controller: reasonController,
+                maxLines: 3,
+                maxLength: 300,
+                style: adminInputText,
+                decoration: adminInputDecoration(hint: 'Why are you releasing this report?'),
+              ),
+              if (validationError != null)
+                Text(validationError!, style: const TextStyle(color: AdminColors.dangerText, fontSize: 12)),
+            ],
+          ),
+        ),
+      ),
+    );
+    final reason = reasonController.text.trim();
+    reasonController.dispose();
+    if (confirmed != true) return;
+    await _run(
+      () => widget.repository.releaseToQueue(report, name: _name, reason: reason),
+      done: 'Report returned to the department queue.',
+    );
   }
 
   Future<void> _addPhoto(IncidentModel report) async {
+    final source = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: AdminColors.dialogBackground,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text(
+                'Add After-Action Photo',
+                style: TextStyle(color: AdminColors.textStrong, fontSize: 16, fontWeight: FontWeight.w800),
+              ),
+              const SizedBox(height: 12),
+              AdminButton(
+                label: 'Take Photo (Camera)',
+                icon: Icons.photo_camera_outlined,
+                expand: true,
+                onPressed: () => Navigator.pop(ctx, 'camera'),
+              ),
+              const SizedBox(height: 8),
+              AdminButton(
+                label: 'Choose from Gallery',
+                icon: Icons.photo_library_outlined,
+                style: AdminButtonStyle.slate,
+                expand: true,
+                onPressed: () => Navigator.pop(ctx, 'gallery'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (source == null) return;
     final camera = sl<CameraService>();
-    final file = await camera.pickImageFromCamera();
+    final file = source == 'camera'
+        ? await camera.pickImageFromCamera()
+        : await camera.pickImageFromGallery();
     if (file == null) return;
     await _run(() async {
       final url = await camera.uploadImage(file);
@@ -400,7 +571,7 @@ class _ResponderReportPageState extends State<ResponderReportPage> {
               busy: _busy,
               onPressed: () => _onTheWay(report),
             ),
-          if (status == ResponderStatus.onTheWay)
+          if (status == ResponderStatus.onTheWay) ...[
             AdminButton(
               label: "I'm on the scene",
               icon: Icons.location_on_rounded,
@@ -412,6 +583,30 @@ class _ResponderReportPageState extends State<ResponderReportPage> {
                 done: 'On the scene.',
               ),
             ),
+            const SizedBox(height: 10),
+            const AdminFieldLabel('QUICK EN-ROUTE UPDATE'),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final preset in ResponderRepository.quickUpdatePresets)
+                  AdminChoiceChip(
+                    label: preset,
+                    selected: report.responderQuickUpdate == preset,
+                    onTap: _busy
+                        ? null
+                        : () => _run(
+                              () => widget.repository.sendQuickUpdate(
+                                report,
+                                updateText: preset,
+                                name: _name,
+                              ),
+                              done: 'Sent update: $preset',
+                            ),
+                  ),
+              ],
+            ),
+          ],
           const SizedBox(height: 10),
           AdminButton(
             label: 'Mark resolved',
@@ -419,6 +614,28 @@ class _ResponderReportPageState extends State<ResponderReportPage> {
             style: AdminButtonStyle.slate,
             expand: true,
             onPressed: _busy ? null : () => _resolve(report),
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: AdminButton(
+                  label: 'Request backup',
+                  icon: Icons.group_add_outlined,
+                  style: AdminButtonStyle.ghost,
+                  onPressed: _busy ? null : () => _requestBackup(report),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: AdminButton(
+                  label: 'Release to queue',
+                  icon: Icons.assignment_return_outlined,
+                  style: AdminButtonStyle.ghost,
+                  onPressed: _busy ? null : () => _releaseToQueue(report),
+                ),
+              ),
+            ],
           ),
           const SizedBox(height: 16),
           const AdminFieldLabel('NOTES FOR THE ADMIN DESK'),

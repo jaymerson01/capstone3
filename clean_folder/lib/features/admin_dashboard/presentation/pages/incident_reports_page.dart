@@ -392,6 +392,8 @@ class _IncidentReportsPageState extends State<IncidentReportsPage> {
             });
           },
         ),
+        if (AppConfig.enableResponderPortal)
+          const DataColumn(label: _ColumnLabel("Responder")),
         const DataColumn(label: _ColumnLabel("Status")),
       ],
       rows: filteredReports.map((report) {
@@ -545,6 +547,11 @@ class _IncidentReportsPageState extends State<IncidentReportsPage> {
               Text(_formatDate(report.timestamp), style: AdminTable.cellMuted),
               dimmed: isSpam,
             ),
+            if (AppConfig.enableResponderPortal)
+              _cell(
+                _buildResponderCell(report),
+                dimmed: isSpam,
+              ),
             _cell(
               Column(
                 mainAxisAlignment: MainAxisAlignment.center,
@@ -1001,7 +1008,7 @@ class _IncidentReportsPageState extends State<IncidentReportsPage> {
                           ),
                           for (final responder in responders)
                             AdminChoiceChip(
-                              label: responder.label,
+                              label: "${responder.label} (${responder.dutyLabel})",
                               selected: responderId == responder.id,
                               onTap: () => setDialogState(() {
                                 responderId = responder.id;
@@ -1022,6 +1029,39 @@ class _IncidentReportsPageState extends State<IncidentReportsPage> {
           },
         );
       },
+    );
+  }
+
+  Widget _buildResponderCell(IncidentEntity report) {
+    final name = report.assignedResponderName;
+    if (report.assignedResponderId == null || name == null || name.isEmpty) {
+      return const AdminPill(label: "Unassigned", tone: AdminTone.slate);
+    }
+
+    final (stageLabel, stageTone) = report.isSolved
+        ? ("Resolved", AdminTone.green)
+        : switch (report.responderStatus) {
+            'on_the_way' => ("En Route", AdminTone.cyan),
+            'on_scene' => ("On Scene", AdminTone.violet),
+            _ => ("Accepted", AdminTone.blue),
+          };
+
+    return Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 140),
+          child: Text(
+            name,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: AdminTable.cell,
+          ),
+        ),
+        const SizedBox(height: 3),
+        AdminPill(label: stageLabel, tone: stageTone),
+      ],
     );
   }
 

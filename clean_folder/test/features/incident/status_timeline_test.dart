@@ -16,6 +16,12 @@ IncidentEntity report({
   DateTime? resolvedAt,
   DateTime? closedAt,
   String? eta,
+  String? assignedResponderId,
+  String? assignedResponderName,
+  DateTime? assignedAt,
+  String? responderStatus,
+  DateTime? responderStatusAt,
+  String? resolutionOutcome,
 }) =>
     IncidentEntity(
       id: 'ab3xk9ZqP0',
@@ -31,6 +37,12 @@ IncidentEntity report({
       resolvedAt: resolvedAt,
       closedAt: closedAt,
       estimatedResponseTime: eta,
+      assignedResponderId: assignedResponderId,
+      assignedResponderName: assignedResponderName,
+      assignedAt: assignedAt,
+      responderStatus: responderStatus,
+      responderStatusAt: responderStatusAt,
+      resolutionOutcome: resolutionOutcome,
     );
 
 List<String> describe(IncidentEntity incident, AppLocalizations l10n) => [
@@ -92,5 +104,57 @@ void main() {
       IncidentRepositoryImpl.statusNotice(status: 'resolved', ticket: '', category: 'Theft / Robbery').message,
       'Theft / Robbery',
     );
+  });
+
+  group('5-stage responder timeline', () {
+    test('shows assigned -> on the way -> on the scene -> resolved', () {
+      final assigned = report(
+        assignedResponderId: 'resp_1',
+        assignedResponderName: 'FO1 Cruz',
+        assignedAt: DateTime(2026, 11, 5, 8, 35),
+      );
+      final assignedStages = IncidentStatusTimeline.stagesFor(assigned, en);
+      expect(assignedStages.length, 5);
+      expect(assignedStages[0].state, TimelineStageState.done);
+      expect(assignedStages[1].label, 'Responder assigned');
+      expect(assignedStages[1].state, TimelineStageState.done);
+      expect(assignedStages[1].detail, contains('FO1 Cruz'));
+      expect(assignedStages[2].state, TimelineStageState.upcoming);
+      expect(assignedStages[3].state, TimelineStageState.upcoming);
+      expect(assignedStages[4].state, TimelineStageState.upcoming);
+
+      final enRoute = report(
+        status: 'in_progress',
+        assignedResponderId: 'resp_1',
+        assignedResponderName: 'FO1 Cruz',
+        responderStatus: 'on_the_way',
+        eta: '5 mins',
+      );
+      final enRouteStages = IncidentStatusTimeline.stagesFor(enRoute, en);
+      expect(enRouteStages[2].state, TimelineStageState.current);
+      expect(enRouteStages[2].detail, contains('5 mins'));
+
+      final onScene = report(
+        status: 'in_progress',
+        assignedResponderId: 'resp_1',
+        assignedResponderName: 'FO1 Cruz',
+        responderStatus: 'on_scene',
+        responderStatusAt: DateTime(2026, 11, 5, 8, 45),
+      );
+      final onSceneStages = IncidentStatusTimeline.stagesFor(onScene, en);
+      expect(onSceneStages[2].state, TimelineStageState.done);
+      expect(onSceneStages[3].state, TimelineStageState.current);
+
+      final done = report(
+        status: 'resolved',
+        assignedResponderId: 'resp_1',
+        assignedResponderName: 'FO1 Cruz',
+        resolvedAt: DateTime(2026, 11, 5, 9, 10),
+        resolutionOutcome: 'Resolved on Scene',
+      );
+      final doneStages = IncidentStatusTimeline.stagesFor(done, en);
+      expect(doneStages.every((s) => s.state == TimelineStageState.done), isTrue);
+      expect(doneStages[4].detail, contains('Resolved on Scene'));
+    });
   });
 }

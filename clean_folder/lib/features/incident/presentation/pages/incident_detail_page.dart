@@ -141,6 +141,15 @@ class IncidentDetailPage extends StatelessWidget {
                     _buildCommandCenterCard(context, currentIncident),
                     SizedBox(height: 16),
 
+                    // 3a. Assigned responder status card (Full version only)
+                    if (AppConfig.enableResponderPortal &&
+                        currentIncident.assignedResponderName != null &&
+                        currentIncident.assignedResponderName!.trim().isNotEmpty &&
+                        !currentIncident.isClosed) ...[
+                      _buildAssignedResponderCard(context, currentIncident),
+                      SizedBox(height: 16),
+                    ],
+
                     // 4. Resolution stage and safety action protocol
                     IncidentStatusTimeline(incident: currentIncident),
                     SizedBox(height: 16),
@@ -186,6 +195,100 @@ class IncidentDetailPage extends StatelessWidget {
   }
 
   // ── Header ───────────────────────────────────────────────────────────────────
+  Widget _buildAssignedResponderCard(BuildContext context, IncidentEntity incident) {
+    final name = incident.assignedResponderName ?? 'Barangay Responder';
+    final (stageLabel, stageColor) = incident.isSolved
+        ? ('Resolved', AppColors.solved)
+        : switch (incident.responderStatus) {
+            'on_the_way' => ('On the Way', AppColors.secondary),
+            'on_scene' => ('On the Scene', const Color(0xFF8B5CF6)),
+            _ => ('Assigned', AppColors.primary),
+          };
+    final quickUpdate = incident.responderQuickUpdate?.trim() ?? '';
+
+    return GlassCard(
+      padding: const EdgeInsets.all(16),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 42,
+            height: 42,
+            decoration: BoxDecoration(
+              color: stageColor.withValues(alpha: 0.16),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Icon(Icons.shield_rounded, color: stageColor, size: 22),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.textDark,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    NeoStatusPill(label: stageLabel.toUpperCase(), color: stageColor),
+                  ],
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  'Assigned Responder',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.textLight,
+                  ),
+                ),
+                if (quickUpdate.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                    decoration: BoxDecoration(
+                      color: AppColors.secondary.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: AppColors.secondary.withValues(alpha: 0.35),
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(Icons.bolt_rounded, size: 15, color: AppColors.secondary),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            quickUpdate,
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.textDark,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildHeader(
     BuildContext context,
     IncidentEntity incident,

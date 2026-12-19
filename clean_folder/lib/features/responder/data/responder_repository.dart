@@ -1,6 +1,8 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
 import 'package:community_safety_app/core/utils/departments.dart';
+import 'package:community_safety_app/core/utils/incident_triage_helper.dart';
+import 'package:community_safety_app/core/utils/siren_coverage_helper.dart';
 import 'package:community_safety_app/features/incident/data/models/incident_model.dart';
 import 'package:community_safety_app/features/incident/domain/entities/incident_entity.dart';
 import 'package:community_safety_app/features/notifications/data/datasources/notification_service.dart';
@@ -22,7 +24,84 @@ class ResponderRepository {
   final FirebaseFirestore _firestore;
   final NotificationService _notifications;
 
+  static const List<String> resolutionOutcomes = [
+    'Resolved on Scene',
+    'Referred to Barangay Hall / Lupon',
+    'Transferred to Hospital',
+    'False Alarm / Unfounded',
+  ];
+
+  static const List<String> quickUpdatePresets = [
+    '5 mins away',
+    'Heavy traffic — delayed',
+    'Need exact landmark',
+  ];
+
+  static const List<String> dutyStatuses = [
+    'available',
+    'busy',
+    'off_duty',
+  ];
+
   CollectionReference<Map<String, dynamic>> get _incidents => _firestore.collection('incidents');
+
+  /// Active emergency sirens for situational awareness banner.
+  Stream<List<Map<String, dynamic>>> streamActiveSirens() {
+    return _firestore
+        .collection('broadcasts')
+        .where('isActive', isEqualTo: true)
+        .snapshots()
+        .map((snap) => [for (final doc in snap.docs) {'id': doc.id, ...doc.data()}]);
+  }
+
+  /// Watches a responder's live duty status (`available`, `busy`, `off_duty`).
+  Stream<String> watchDutyStatus(String uid) {
+    return _firestore
+        .collection('users')
+        .doc(uid)
+        .snapshots()
+        .map((doc) => (doc.data()?['dutyStatus'] as String?) ?? 'available');
+  }
+
+  /// Updates a responder's duty status on their own `users/{uid}` profile.
+  Future<void> setDutyStatus(String uid, String dutyStatus) {
+    return _firestore.collection('users').doc(uid).update({
+      'dutyStatus': dutyStatus,
+      'dutyUpdatedAt': FieldValue.serverTimestamp(),
+    });
+  }
+
+  /// Sorts a department queue: unassigned first, urgency descending, optional
+  /// distance ascending, then newest report first.
+  static List<IncidentModel> sortQueue(
+    List<IncidentModel> queue, {
+    double? responderLat,
+    double? responderLng,
+  }) {
+    final hasGps = responderLat != null && responderLng != null;
+    final sorted = List<IncidentModel>.from(queue);
+    sorted.sort((a, b) {
+      final aUnassigned = a.assignedResponderId == null ? 0 : 1;
+      final bUnassigned = b.assignedResponderId == null ? 0 : 1;
+      if (aUnassigned != bUnassigned) return aUnassigned.compareTo(bUnassigned);
+
+      final ua = IncidentTriageHelper.getUrgencyWeight(a.urgencyStatus);
+      final ub = IncidentTriageHelper.getUrgencyWeight(b.urgencyStatus);
+      if (ua != ub) return ub.compareTo(ua);
+
+      if (hasGps) {
+        final da = SirenCoverageHelper.haversineMeters(
+            responderLat, responderLng, a.latitude, a.longitude);
+        final db = SirenCoverageHelper.haversineMeters(
+            responderLat, responderLng, b.latitude, b.longitude);
+        final cmp = da.compareTo(db);
+        if (cmp != 0) return cmp;
+      }
+
+      return b.timestamp.compareTo(a.timestamp);
+    });
+    return sorted;
+  }
 
   /// The department's open reports plus everything assigned to [uid] (so
   /// their resolved ones stay listed), newest first.
@@ -78,6 +157,11 @@ class ResponderRepository {
         'assignedAt': FieldValue.serverTimestamp(),
       });
     });
+    await _notifyReporter(
+      report,
+      'May tumanggap ng ulat mo · Responder accepted your report',
+      name,
+    );
     await _notifyAdmins(report, '$name accepted ${report.ticketNumber}');
   }
 
@@ -106,18 +190,91 @@ class ResponderRepository {
     await _notifyAdmins(report, '$name is ${onTheWay ? 'on the way to' : 'on the scene of'} ${report.ticketNumber}');
   }
 
-  /// Marks the report resolved, with what was done.
-  Future<void> resolve(IncidentEntity report, {required String name, String? notes}) async {
+  /// Marks the report resolved, with what was done and optional outcome tag.
+  Future<void> resolve(
+    IncidentEntity report, {
+    required String name,
+    String? notes,
+    String? resolutionOutcome,
+  }) async {
+    final cleanOutcome = resolutionOutcome?.trim();
     await _incidents.doc(report.id).update({
       'status': 'resolved',
       'resolvedAt': FieldValue.serverTimestamp(),
       'respondedAt': FieldValue.serverTimestamp(),
       if (notes != null && notes.trim().isNotEmpty) 'responderNotes': notes.trim(),
+      if (cleanOutcome != null && cleanOutcome.isNotEmpty)
+        'resolutionOutcome': cleanOutcome,
       'updatedAt': FieldValue.serverTimestamp(),
     });
     await stopSharing(report.id);
     await _notifyReporter(report, 'Nalutas na ang ulat mo · Your report is resolved', name);
-    await _notifyAdmins(report, '$name resolved ${report.ticketNumber}');
+    await _notifyAdmins(
+      report,
+      '$name resolved ${report.ticketNumber}'
+      '${cleanOutcome != null && cleanOutcome.isNotEmpty ? ' ($cleanOutcome)' : ''}',
+    );
+  }
+
+  /// Returns an accepted report to the department queue with a reason so it
+  /// never gets stranded if a responder cannot proceed.
+  Future<void> releaseToQueue(
+    IncidentEntity report, {
+    required String name,
+    required String reason,
+  }) async {
+    final cleanReason = reason.trim();
+    await _incidents.doc(report.id).update({
+      'assignedResponderId': null,
+      'assignedResponderName': null,
+      'assignedAt': null,
+      'responderStatus': null,
+      'responderStatusAt': null,
+      'responderReleaseReason': cleanReason,
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+    await stopSharing(report.id);
+    await _notifyAdmins(
+      report,
+      '$name released ${report.ticketNumber} back to queue: $cleanReason',
+    );
+  }
+
+  /// Requests assistance from another department (additive only, matching rules).
+  Future<void> requestBackup(
+    IncidentEntity report, {
+    required Department backupDept,
+    required String name,
+  }) async {
+    final existingIds = report.departments.map((d) => d.id).toSet();
+    final merged = [
+      for (final d in Department.values)
+        if (existingIds.contains(d.id) || d == backupDept) d.id,
+    ];
+    await _incidents.doc(report.id).update({
+      'departments': merged,
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+    await _notifyAdmins(
+      report,
+      '$name requested ${backupDept.label} backup for ${report.ticketNumber}',
+    );
+  }
+
+  /// Sends a one-tap en-route status update to both the reporter and admin desk.
+  Future<void> sendQuickUpdate(
+    IncidentEntity report, {
+    required String updateText,
+    required String name,
+  }) async {
+    final clean = updateText.trim();
+    await _incidents.doc(report.id).update({
+      'responderQuickUpdate': clean,
+      'responderQuickUpdateAt': FieldValue.serverTimestamp(),
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+    await _notifyReporter(report, 'Update mula sa responder: $clean', name);
+    await _notifyAdmins(report, '$name (${report.ticketNumber}): $clean');
   }
 
   Future<void> saveNotes(String incidentId, String notes) =>

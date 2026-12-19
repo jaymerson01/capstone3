@@ -14,8 +14,12 @@ IncidentModel report(
   String id,
   String category, {
   String status = 'pending',
+  String? urgencyStatus,
   String? assignedTo,
   List<String>? departments,
+  double latitude = 14.4851,
+  double longitude = 121.0116,
+  DateTime? timestamp,
 }) =>
     IncidentModel(
       id: id,
@@ -23,9 +27,10 @@ IncidentModel report(
       description: 'May insidente',
       category: category,
       status: status,
-      timestamp: DateTime(2026, 11, 11, 9),
-      latitude: 14.4851,
-      longitude: 121.0116,
+      urgencyStatus: urgencyStatus,
+      timestamp: timestamp ?? DateTime(2026, 11, 11, 9),
+      latitude: latitude,
+      longitude: longitude,
       assignedResponderId: assignedTo,
       assignedResponderName: assignedTo == null ? null : 'Tanod $assignedTo',
       departmentIds: departments,
@@ -87,5 +92,49 @@ void main() {
     await tester.tap(find.text('Department queue (1)'));
     await tester.pumpAndSettle();
     expect(find.text('Waiting for a responder'), findsOneWidget);
+    expect(find.text('Map (2)'), findsOneWidget);
+    expect(find.text('On Duty'), findsOneWidget);
+  });
+
+  test('sortQueue prioritizes unassigned, urgency, distance, then newest', () {
+    final assignedCrit = report(
+      'assigned_crit',
+      'Fire Incident',
+      urgencyStatus: 'CRITICAL',
+      assignedTo: 'other_unit',
+      latitude: 14.4918,
+      longitude: 121.0147,
+    );
+    final openLowNear = report(
+      'open_low_near',
+      'Noise Complaint',
+      urgencyStatus: 'LOW',
+      latitude: 14.4919,
+      longitude: 121.0147,
+    );
+    final openCritFar = report(
+      'open_crit_far',
+      'Fire Incident',
+      urgencyStatus: 'CRITICAL',
+      latitude: 14.4998,
+      longitude: 121.0156,
+    );
+    final openCritNear = report(
+      'open_crit_near',
+      'Fire Incident',
+      urgencyStatus: 'CRITICAL',
+      latitude: 14.4920,
+      longitude: 121.0148,
+    );
+
+    final sorted = ResponderRepository.sortQueue(
+      [assignedCrit, openLowNear, openCritFar, openCritNear],
+      responderLat: 14.4918,
+      responderLng: 121.0147,
+    );
+    expect(
+      sorted.map((r) => r.id).toList(),
+      ['open_crit_near', 'open_crit_far', 'open_low_near', 'assigned_crit'],
+    );
   });
 }

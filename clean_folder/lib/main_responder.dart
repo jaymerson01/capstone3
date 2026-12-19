@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:community_safety_app/firebase_options.dart';
+import 'package:community_safety_app/core/services/fcm_service.dart';
 import 'package:community_safety_app/core/services/injection_container.dart';
 import 'package:community_safety_app/core/theme/admin_colors.dart';
 import 'package:community_safety_app/core/theme/app_theme.dart';
@@ -24,6 +26,12 @@ void main() async {
   await Hive.openBox<IncidentModel>('incidents');
   await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
   await init();
+  try {
+    FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
+    await sl<FCMService>().initialize();
+  } catch (e) {
+    debugPrint('[Responder] FCM init skipped: $e');
+  }
   runApp(const ResQResponderApp());
 }
 
@@ -57,6 +65,12 @@ class ResponderAuthWrapper extends StatelessWidget {
       listener: (context, state) {
         if (state is Authenticated && !state.user.isResponder) {
           context.read<AuthBloc>().add(const LogoutRequested());
+        } else if (state is Authenticated && state.user.isResponder) {
+          try {
+            sl<FCMService>().syncUserToken(state.user.id);
+          } catch (e) {
+            debugPrint('[Responder] FCM token sync skipped: $e');
+          }
         }
       },
       builder: (context, state) {

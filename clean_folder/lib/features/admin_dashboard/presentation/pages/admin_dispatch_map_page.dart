@@ -10,10 +10,12 @@ import 'package:community_safety_app/core/utils/barangay_sector_helper.dart';
 import 'package:community_safety_app/core/utils/siren_coverage_helper.dart';
 import 'package:community_safety_app/core/services/injection_container.dart';
 import 'package:community_safety_app/features/incident/domain/entities/incident_entity.dart';
+import 'package:community_safety_app/features/incident/domain/repositories/incident_repository.dart';
 import 'package:community_safety_app/features/incident/presentation/bloc/incident_bloc.dart';
 import 'package:community_safety_app/features/incident/presentation/bloc/incident_event.dart';
 import 'package:community_safety_app/features/incident/presentation/bloc/incident_state.dart';
 import 'package:community_safety_app/features/admin_dashboard/data/datasources/audit_log_remote_data_source.dart';
+import 'package:community_safety_app/features/admin_dashboard/data/datasources/responders_remote_data_source.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:community_safety_app/core/presentation/widgets/in_app_evidence_player_dialog.dart';
 import 'package:community_safety_app/core/presentation/widgets/in_app_image_viewer_dialog.dart';
@@ -69,9 +71,11 @@ class _AdminDispatchMapPageState extends State<AdminDispatchMapPage> {
 
   // Responders on the way, by report id: their shared live position.
   StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _trackingSubscription;
+  Stream<List<Responder>>? _respondersStream;
   Map<String, ({LatLng at, String? name})> _responders = const {};
   final TextEditingController _notesController = TextEditingController();
   bool _isSavingNotes = false;
+  bool _isAssigningResponder = false;
 
   // Default coordinate: Barangay Moonwalk, Parañaque City
   static const CameraPosition _initialPosition = CameraPosition(
@@ -84,6 +88,7 @@ class _AdminDispatchMapPageState extends State<AdminDispatchMapPage> {
   void initState() {
     super.initState();
     if (!AppConfig.enableResponderPortal) return;
+    _respondersStream = sl<RespondersRemoteDataSource>().streamResponders();
     _trackingSubscription = FirebaseFirestore.instance.collectionGroup('tracking').snapshots().listen(
       (snapshot) {
         if (!mounted) return;
@@ -1121,6 +1126,14 @@ class _AdminDispatchMapPageState extends State<AdminDispatchMapPage> {
                         const SizedBox(height: 18),
                       ],
 
+                      // ── Responder Dispatch (Full Version) ──────────────
+                      if (AppConfig.enableResponderPortal && !inc.isClosed) ...[
+                        _drawerSectionHeader(Icons.support_agent_rounded, "Responder Dispatch"),
+                        const SizedBox(height: 8),
+                        _buildDrawerResponderDispatch(context, inc),
+                        const SizedBox(height: 18),
+                      ],
+
                       // ── Dispatcher Remarks Field ─────────────────────────
                       _drawerSectionHeader(Icons.note_alt_outlined, "Dispatcher Remarks"),
                       const SizedBox(height: 8),
@@ -1188,6 +1201,125 @@ class _AdminDispatchMapPageState extends State<AdminDispatchMapPage> {
             ],
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _buildDrawerResponderDispatch(BuildContext context, IncidentEntity inc) {
+    final (stageLabel, stageTone) = inc.isSolved
+        ? ("Resolved", AdminTone.green)
+        : switch (inc.responderStatus) {
+            'on_the_way' => ("On the Way", AdminTone.cyan),
+            'on_scene' => ("On Scene", AdminTone.violet),
+            _ => inc.assignedResponderId == null
+                ? ("Unassigned", AdminTone.slate)
+                : ("Accepted", AdminTone.blue),
+          };
+
+    Future<void> assign(String? responderId, String? responderName) async {
+      setState(() => _isAssigningResponder = true);
+      try {
+        await sl<IncidentRepository>().assignResponder(
+          inc.id,
+          responderId: responderId,
+          responderName: responderName,
+        );
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              backgroundColor: AdminColors.cardBackground,
+              content: Text(
+                responderId == null
+                    ? "Responder unassigned from ${inc.ticketNumber}."
+                    : "Assigned ${responderName ?? 'responder'} to ${inc.ticketNumber}.",
+                style: const TextStyle(color: AdminColors.success, fontWeight: FontWeight.bold),
+              ),
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+        }
+      } catch (e) {
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              backgroundColor: AdminColors.critical,
+              content: Text("Could not assign responder: $e"),
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+        }
+      } finally {
+        if (mounted) setState(() => _isAssigningResponder = false);
+      }
+    }
+
+    return AdminInset(
+      tone: inc.assignedResponderId == null ? AdminTone.slate : AdminTone.blue,
+      padding: const EdgeInsets.all(12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  inc.assignedResponderName ?? "No responder assigned",
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: AdminColors.textStrong,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              AdminPill(label: stageLabel, tone: stageTone),
+            ],
+          ),
+          if (!inc.isSolved && _respondersStream != null) ...[
+            const SizedBox(height: 10),
+            StreamBuilder<List<Responder>>(
+              stream: _respondersStream,
+              builder: (context, snapshot) {
+                if (snapshot.hasError) {
+                  return const Text(
+                    "Couldn't load responders.",
+                    style: TextStyle(color: AdminColors.dangerText, fontSize: 12),
+                  );
+                }
+                final responders = snapshot.data ?? const <Responder>[];
+                if (responders.isEmpty) {
+                  return const Text(
+                    "No active responder accounts found.",
+                    style: TextStyle(color: AdminColors.textHint, fontSize: 12),
+                  );
+                }
+                return Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    AdminChoiceChip(
+                      label: "None",
+                      selected: inc.assignedResponderId == null,
+                      onTap: _isAssigningResponder || inc.assignedResponderId == null
+                          ? null
+                          : () => assign(null, null),
+                    ),
+                    for (final r in responders)
+                      AdminChoiceChip(
+                        label: "${r.label} (${r.dutyLabel})",
+                        selected: inc.assignedResponderId == r.id,
+                        onTap: _isAssigningResponder || inc.assignedResponderId == r.id
+                            ? null
+                            : () => assign(r.id, r.name),
+                      ),
+                  ],
+                );
+              },
+            ),
+          ],
+        ],
       ),
     );
   }

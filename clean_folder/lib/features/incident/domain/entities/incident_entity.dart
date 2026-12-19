@@ -63,6 +63,9 @@ class IncidentEntity {
   final DateTime? responderStatusAt;
   final String? responderNotes;
   final String? responderPhotoUrl;
+  final String? resolutionOutcome;
+  final String? responderQuickUpdate;
+  final String? responderReleaseReason;
 
   /// The reporter's phone, from the private contact record (admins and the
   /// assigned responder only).
@@ -115,6 +118,9 @@ class IncidentEntity {
     this.responderStatusAt,
     this.responderNotes,
     this.responderPhotoUrl,
+    this.resolutionOutcome,
+    this.responderQuickUpdate,
+    this.responderReleaseReason,
     this.reporterPhone,
   });
 

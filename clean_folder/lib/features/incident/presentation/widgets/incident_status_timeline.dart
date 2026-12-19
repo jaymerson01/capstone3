@@ -113,6 +113,65 @@ class IncidentStatusTimeline extends StatelessWidget {
     if (incident.isClosed) {
       return [received, (label: l10n.timelineStageClosed, detail: at(incident.closedAt), state: done)];
     }
+
+    // 5-stage live dispatch timeline when responder portal is enabled and a
+    // responder has been assigned or reported field progress.
+    if (AppConfig.enableResponderPortal &&
+        (incident.assignedResponderId != null || incident.responderStatus != null)) {
+      final responder = incident.assignedResponderName ?? l10n.timelineTheResponder;
+      final eta = incident.estimatedResponseTime;
+      final status = incident.responderStatus;
+      final isOnTheWay = status == 'on_the_way';
+      final isOnScene = status == 'on_scene';
+
+      final assignedDetail = [
+        responder,
+        if (incident.assignedAt != null) formatTime(incident.assignedAt!),
+      ].join(' · ');
+
+      final onTheWayDetail = [
+        if (isOnTheWay) l10n.timelineResponderOnTheWay(responder),
+        if (isOnTheWay && eta != null && eta.isNotEmpty) l10n.timelineRespondersOnTheWay(eta),
+        if (!isOnTheWay && incident.inProgressAt != null) formatTime(incident.inProgressAt!),
+      ].join(' · ');
+
+      final onSceneDetail = [
+        if (isOnScene) l10n.timelineResponderOnScene(responder),
+        if (isOnScene && incident.responderStatusAt != null) formatTime(incident.responderStatusAt!),
+      ].join(' · ');
+
+      final resolvedDetail = [
+        if (incident.isSolved && (incident.resolvedAt ?? incident.respondedAt) != null)
+          formatTime((incident.resolvedAt ?? incident.respondedAt)!),
+        if (incident.isSolved &&
+            incident.resolutionOutcome != null &&
+            incident.resolutionOutcome!.trim().isNotEmpty)
+          incident.resolutionOutcome!.trim(),
+      ].join(' · ');
+
+      return [
+        received,
+        (label: 'Responder assigned', detail: assignedDetail, state: done),
+        (
+          label: 'On the way',
+          detail: onTheWayDetail.isEmpty ? null : onTheWayDetail,
+          state: incident.isSolved || isOnScene
+              ? done
+              : (isOnTheWay ? current : upcoming),
+        ),
+        (
+          label: 'On the scene',
+          detail: onSceneDetail.isEmpty ? null : onSceneDetail,
+          state: incident.isSolved ? done : (isOnScene ? current : upcoming),
+        ),
+        (
+          label: l10n.timelineStageResolved,
+          detail: resolvedDetail.isEmpty ? null : resolvedDetail,
+          state: incident.isSolved ? done : upcoming,
+        ),
+      ];
+    }
+
     if (incident.isSolved) {
       return [
         received,

@@ -200,7 +200,7 @@ service cloud.firestore {
       // 5. Responders: accept an unassigned report of their department, then
       //    report progress on the ones assigned to them.
       allow update: if isAdmin() || isValidUpvote() || isOwnerPendingEdit() || isOwnerRating() ||
-        isResponderAccept() || isResponderProgress();
+        isResponderAccept() || isResponderProgress() || isResponderRelease();
 
       // Only super admins may permanently delete incident records.
       allow delete: if isSuperAdmin();
@@ -230,8 +230,38 @@ service cloud.firestore {
           resource.data.get('assignedResponderId', '') == request.auth.uid &&
           request.resource.data.get('assignedResponderId', '') == request.auth.uid &&
           changedKeys().hasOnly(['status', 'responderStatus', 'responderStatusAt', 'responderNotes',
-                                 'responderPhotoUrl', 'inProgressAt', 'resolvedAt', 'respondedAt', 'updatedAt']) &&
-          request.resource.data.get('status', 'pending') in ['pending', 'in_progress', 'resolved'];
+                                 'responderPhotoUrl', 'inProgressAt', 'resolvedAt', 'respondedAt', 'updatedAt',
+                                 'resolutionOutcome', 'responderQuickUpdate', 'responderQuickUpdateAt',
+                                 'departments']) &&
+          request.resource.data.get('status', 'pending') in ['pending', 'in_progress', 'resolved'] &&
+          (!changedKeys().hasAny(['resolutionOutcome']) ||
+            (request.resource.data.resolutionOutcome is string &&
+             request.resource.data.resolutionOutcome.size() <= 100)) &&
+          (!changedKeys().hasAny(['responderQuickUpdate']) ||
+            (request.resource.data.responderQuickUpdate is string &&
+             request.resource.data.responderQuickUpdate.size() <= 200)) &&
+          (!changedKeys().hasAny(['departments']) ||
+            (request.resource.data.departments is list &&
+             request.resource.data.departments.size() >= 1 &&
+             request.resource.data.departments.size() <= 4 &&
+             request.resource.data.departments.hasOnly(['tanod', 'bfp', 'pnp', 'health']) &&
+             request.resource.data.departments.hasAll(
+               resource.data.get('departments', routedDepartments(resource.data.get('category', '')))
+             )));
+      }
+
+      function isResponderRelease() {
+        return isResponder() &&
+          resource.data.get('assignedResponderId', '') == request.auth.uid &&
+          resource.data.get('status', 'pending') != 'resolved' &&
+          changedKeys().hasOnly(['assignedResponderId', 'assignedResponderName', 'assignedAt',
+                                 'responderStatus', 'responderStatusAt', 'responderReleaseReason', 'updatedAt']) &&
+          request.resource.data.get('assignedResponderId', null) == null &&
+          request.resource.data.get('assignedResponderName', null) == null &&
+          request.resource.data.get('responderStatus', null) == null &&
+          request.resource.data.responderReleaseReason is string &&
+          request.resource.data.responderReleaseReason.size() >= 5 &&
+          request.resource.data.responderReleaseReason.size() <= 300;
       }
 
       function isOwnerRating() {
@@ -266,6 +296,7 @@ service cloud.firestore {
           (isAuthenticated() && report().reporterId == request.auth.uid) ||
           (isResponder() && report().get('assignedResponderId', '') == request.auth.uid);
         allow write: if isResponder() && report().get('assignedResponderId', '') == request.auth.uid;
+        allow delete: if isAdmin();
       }
 
       // ── 2b. Incident contact details (private) ──────────────────────
