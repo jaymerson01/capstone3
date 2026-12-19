@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:community_safety_app/core/theme/admin_colors.dart';
+import 'package:community_safety_app/core/utils/siren_coverage_helper.dart';
 
 /// The Municipal Emergency Broadcast dialog panel. Wide screens show the
 /// active sirens and the transmit form side by side; narrow ones show one
@@ -660,8 +661,9 @@ class SirensClearNotice extends StatelessWidget {
   }
 }
 
-/// The "Transmit new alert" form: title, alert type, target sector and
-/// message, then the big red transmit button.
+/// The "Transmit new alert" form: title, alert type, target coverage
+/// (all Moonwalk, specific villages, or pin + radius), and message, then the
+/// big red transmit button.
 class BroadcastTransmitForm extends StatelessWidget {
   const BroadcastTransmitForm({
     super.key,
@@ -675,6 +677,18 @@ class BroadcastTransmitForm extends StatelessWidget {
     required this.onSectorChanged,
     required this.busy,
     required this.onTransmit,
+    this.targetMode = SirenTargetMode.all,
+    this.onTargetModeChanged,
+    this.availableSectors = const [],
+    this.selectedSectors = const [],
+    this.onSelectedSectorsChanged,
+    this.radiusAnchor,
+    this.onRadiusAnchorChanged,
+    this.radiusMeters = 500,
+    this.onRadiusMetersChanged,
+    this.latController,
+    this.lngController,
+    this.coveragePreview,
   });
 
   final TextEditingController titleController;
@@ -683,12 +697,28 @@ class BroadcastTransmitForm extends StatelessWidget {
   final String alertType;
   final ValueChanged<String> onAlertTypeChanged;
 
-  /// Stored sector value → the shorter name shown in the picker.
+  /// Stored sector value → the shorter name shown in the legacy picker.
   final Map<String, String> sectors;
   final String sector;
   final ValueChanged<String> onSectorChanged;
   final bool busy;
   final VoidCallback onTransmit;
+
+  /// Hybrid targeting controls. When [onTargetModeChanged] is provided, the
+  /// upgraded 3-mode coverage selector is rendered instead of the legacy
+  /// single-sector dropdown.
+  final SirenTargetMode targetMode;
+  final ValueChanged<SirenTargetMode>? onTargetModeChanged;
+  final List<String> availableSectors;
+  final List<String> selectedSectors;
+  final ValueChanged<List<String>>? onSelectedSectorsChanged;
+  final String? radiusAnchor;
+  final ValueChanged<String>? onRadiusAnchorChanged;
+  final int radiusMeters;
+  final ValueChanged<int>? onRadiusMetersChanged;
+  final TextEditingController? latController;
+  final TextEditingController? lngController;
+  final String? coveragePreview;
 
   static const TextStyle _fieldText = TextStyle(
     color: AdminColors.textDark,
@@ -743,41 +773,139 @@ class BroadcastTransmitForm extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 14),
-          const _FieldLabel("TARGET SECTOR"),
-          DropdownButtonFormField<String>(
-            initialValue: sector,
-            dropdownColor: AdminColors.dialogBackground,
-            borderRadius: BorderRadius.circular(12),
-            icon: const Icon(
-              Icons.keyboard_arrow_down_rounded,
-              color: AdminColors.cyanText,
+          if (onTargetModeChanged != null) ...[
+            const _FieldLabel("TARGET COVERAGE"),
+            _TargetModeSelector(
+              mode: targetMode,
+              onChanged: onTargetModeChanged!,
             ),
-            decoration: sirenInputDecoration(accent: AdminColors.cyan),
-            selectedItemBuilder: (context) => [
-              for (final label in sectors.values)
-                Align(
-                  alignment: AlignmentDirectional.centerStart,
-                  child: Text(
-                    label,
-                    style: const TextStyle(
-                      color: AdminColors.cyanText,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w700,
-                    ),
+            const SizedBox(height: 10),
+            if (targetMode == SirenTargetMode.all)
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 10,
+                ),
+                decoration: BoxDecoration(
+                  color: AdminColors.cyan.withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: AdminColors.cyan.withValues(alpha: 0.28),
                   ),
                 ),
-            ],
-            items: [
-              for (final entry in sectors.entries)
-                DropdownMenuItem(
-                  value: entry.key,
-                  child: Text(entry.value, style: _fieldText),
+                child: const Row(
+                  children: [
+                    Icon(
+                      Icons.public_rounded,
+                      size: 16,
+                      color: AdminColors.cyanSoft,
+                    ),
+                    SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        "Broadcasts to all active residents across Barangay Moonwalk.",
+                        style: TextStyle(
+                          color: AdminColors.textSoft,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
+              )
+            else if (targetMode == SirenTargetMode.sectors)
+              _MultiSectorPicker(
+                availableSectors: availableSectors,
+                selectedSectors: selectedSectors,
+                onChanged: onSelectedSectorsChanged ?? (_) {},
+              )
+            else
+              _RadiusTargetPicker(
+                availableSectors: availableSectors,
+                radiusAnchor: radiusAnchor,
+                onRadiusAnchorChanged: onRadiusAnchorChanged ?? (_) {},
+                radiusMeters: radiusMeters,
+                onRadiusMetersChanged: onRadiusMetersChanged ?? (_) {},
+                latController: latController,
+                lngController: lngController,
+                fieldTextStyle: _fieldText,
+              ),
+            if (coveragePreview != null && coveragePreview!.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 7,
+                ),
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: 0.28),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: AdminColors.cyan.withValues(alpha: 0.35),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.radar_rounded,
+                      size: 14,
+                      color: AdminColors.cyanSoft,
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        "Coverage: $coveragePreview",
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: AdminColors.cyanText,
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ],
-            onChanged: (v) {
-              if (v != null) onSectorChanged(v);
-            },
-          ),
+          ] else ...[
+            const _FieldLabel("TARGET SECTOR"),
+            DropdownButtonFormField<String>(
+              initialValue: sector,
+              dropdownColor: AdminColors.dialogBackground,
+              borderRadius: BorderRadius.circular(12),
+              icon: const Icon(
+                Icons.keyboard_arrow_down_rounded,
+                color: AdminColors.cyanText,
+              ),
+              decoration: sirenInputDecoration(accent: AdminColors.cyan),
+              selectedItemBuilder: (context) => [
+                for (final label in sectors.values)
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: Text(
+                      label,
+                      style: const TextStyle(
+                        color: AdminColors.cyanText,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+              ],
+              items: [
+                for (final entry in sectors.entries)
+                  DropdownMenuItem(
+                    value: entry.key,
+                    child: Text(entry.value, style: _fieldText),
+                  ),
+              ],
+              onChanged: (v) {
+                if (v != null) onSectorChanged(v);
+              },
+            ),
+          ],
           const SizedBox(height: 14),
           const _FieldLabel("BROADCAST MESSAGE / INSTRUCTIONS"),
           TextField(
@@ -898,6 +1026,415 @@ class _AlertTypeChip extends StatelessWidget {
                   fontSize: 12,
                   fontWeight: selected ? FontWeight.w800 : FontWeight.w700,
                 ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _TargetModeSelector extends StatelessWidget {
+  const _TargetModeSelector({required this.mode, required this.onChanged});
+
+  final SirenTargetMode mode;
+  final ValueChanged<SirenTargetMode> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: Colors.black.withValues(alpha: 0.3),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: _TargetModeButton(
+              icon: Icons.public_rounded,
+              label: "All Moonwalk",
+              selected: mode == SirenTargetMode.all,
+              onTap: () => onChanged(SirenTargetMode.all),
+            ),
+          ),
+          const SizedBox(width: 4),
+          Expanded(
+            child: _TargetModeButton(
+              icon: Icons.location_city_rounded,
+              label: "Specific Villages",
+              selected: mode == SirenTargetMode.sectors,
+              onTap: () => onChanged(SirenTargetMode.sectors),
+            ),
+          ),
+          const SizedBox(width: 4),
+          Expanded(
+            child: _TargetModeButton(
+              icon: Icons.radar_rounded,
+              label: "Pin + Radius",
+              selected: mode == SirenTargetMode.radius,
+              onTap: () => onChanged(SirenTargetMode.radius),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _TargetModeButton extends StatelessWidget {
+  const _TargetModeButton({
+    required this.icon,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      selected: selected,
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(9),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 150),
+            height: 36,
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            decoration: BoxDecoration(
+              color: selected
+                  ? AdminColors.cyan.withValues(alpha: 0.2)
+                  : Colors.transparent,
+              borderRadius: BorderRadius.circular(9),
+              border: Border.all(
+                color: selected
+                    ? AdminColors.cyan.withValues(alpha: 0.55)
+                    : Colors.transparent,
+              ),
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(
+                  icon,
+                  size: 14,
+                  color: selected ? AdminColors.cyanText : AdminColors.textLight,
+                ),
+                const SizedBox(width: 5),
+                Flexible(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: selected
+                          ? AdminColors.textStrong
+                          : AdminColors.textLight,
+                      fontSize: 11.5,
+                      fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _MultiSectorPicker extends StatelessWidget {
+  const _MultiSectorPicker({
+    required this.availableSectors,
+    required this.selectedSectors,
+    required this.onChanged,
+  });
+
+  final List<String> availableSectors;
+  final List<String> selectedSectors;
+  final ValueChanged<List<String>> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Colors.black.withValues(alpha: 0.22),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Text(
+                "${selectedSectors.length} selected",
+                style: TextStyle(
+                  color: selectedSectors.isEmpty
+                      ? AdminColors.textHint
+                      : AdminColors.cyanText,
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const Spacer(),
+              TextButton(
+                style: TextButton.styleFrom(
+                  foregroundColor: AdminColors.cyanSoft,
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                  minimumSize: Size.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                onPressed: () => onChanged(List<String>.from(availableSectors)),
+                child: const Text(
+                  "Select All",
+                  style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700),
+                ),
+              ),
+              const SizedBox(width: 4),
+              TextButton(
+                style: TextButton.styleFrom(
+                  foregroundColor: AdminColors.textHint,
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                  minimumSize: Size.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                onPressed: () => onChanged(const []),
+                child: const Text(
+                  "Clear",
+                  style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final village in availableSectors)
+                _SelectableChip(
+                  label: village,
+                  selected: selectedSectors.contains(village),
+                  onTap: () {
+                    final next = List<String>.from(selectedSectors);
+                    if (next.contains(village)) {
+                      next.remove(village);
+                    } else {
+                      next.add(village);
+                    }
+                    onChanged(next);
+                  },
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _RadiusTargetPicker extends StatelessWidget {
+  const _RadiusTargetPicker({
+    required this.availableSectors,
+    required this.radiusAnchor,
+    required this.onRadiusAnchorChanged,
+    required this.radiusMeters,
+    required this.onRadiusMetersChanged,
+    required this.latController,
+    required this.lngController,
+    required this.fieldTextStyle,
+  });
+
+  final List<String> availableSectors;
+  final String? radiusAnchor;
+  final ValueChanged<String> onRadiusAnchorChanged;
+  final int radiusMeters;
+  final ValueChanged<int> onRadiusMetersChanged;
+  final TextEditingController? latController;
+  final TextEditingController? lngController;
+  final TextStyle fieldTextStyle;
+
+  static const String _centerLabel = 'Barangay Moonwalk Center';
+
+  @override
+  Widget build(BuildContext context) {
+    final anchorOptions = <String>[_centerLabel, ...availableSectors];
+    final currentAnchor =
+        (radiusAnchor != null && anchorOptions.contains(radiusAnchor))
+            ? radiusAnchor!
+            : anchorOptions.first;
+
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Colors.black.withValues(alpha: 0.22),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const _FieldLabel("CENTER VILLAGE / ANCHOR"),
+          DropdownButtonFormField<String>(
+            initialValue: currentAnchor,
+            isExpanded: true,
+            dropdownColor: AdminColors.dialogBackground,
+            borderRadius: BorderRadius.circular(12),
+            icon: const Icon(
+              Icons.keyboard_arrow_down_rounded,
+              color: AdminColors.cyanText,
+            ),
+            decoration: sirenInputDecoration(accent: AdminColors.cyan),
+            selectedItemBuilder: (context) => [
+              for (final label in anchorOptions)
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: AdminColors.cyanText,
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+            ],
+            items: [
+              for (final label in anchorOptions)
+                DropdownMenuItem(
+                  value: label,
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: fieldTextStyle,
+                  ),
+                ),
+            ],
+            onChanged: (v) {
+              if (v != null) onRadiusAnchorChanged(v);
+            },
+          ),
+          if (latController != null && lngController != null) ...[
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const _FieldLabel("LATITUDE"),
+                      TextField(
+                        controller: latController,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                          signed: true,
+                        ),
+                        style: fieldTextStyle.copyWith(fontSize: 13),
+                        cursorColor: AdminColors.cyan,
+                        decoration: sirenInputDecoration(hint: "14.4918"),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const _FieldLabel("LONGITUDE"),
+                      TextField(
+                        controller: lngController,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                          signed: true,
+                        ),
+                        style: fieldTextStyle.copyWith(fontSize: 13),
+                        cursorColor: AdminColors.cyan,
+                        decoration: sirenInputDecoration(hint: "121.0147"),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ],
+          const SizedBox(height: 10),
+          const _FieldLabel("ALERT RADIUS"),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final preset in SirenCoverageHelper.radiusPresetsMeters)
+                _SelectableChip(
+                  label: SirenCoverageHelper.formatRadiusLabel(preset),
+                  selected: radiusMeters == preset,
+                  onTap: () => onRadiusMetersChanged(preset),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SelectableChip extends StatelessWidget {
+  const _SelectableChip({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      selected: selected,
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(14),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 140),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            decoration: BoxDecoration(
+              color: selected
+                  ? AdminColors.cyan.withValues(alpha: 0.22)
+                  : Colors.white.withValues(alpha: 0.05),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: selected
+                    ? AdminColors.cyan.withValues(alpha: 0.75)
+                    : Colors.white.withValues(alpha: 0.14),
+              ),
+            ),
+            child: Text(
+              label,
+              style: TextStyle(
+                color: selected ? AdminColors.cyanText : AdminColors.textSoft,
+                fontSize: 11.5,
+                fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
               ),
             ),
           ),

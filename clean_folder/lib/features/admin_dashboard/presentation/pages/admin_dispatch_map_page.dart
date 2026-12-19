@@ -7,6 +7,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:community_safety_app/core/config/app_config.dart';
 import 'package:community_safety_app/core/utils/barangay_sector_helper.dart';
+import 'package:community_safety_app/core/utils/siren_coverage_helper.dart';
 import 'package:community_safety_app/core/services/injection_container.dart';
 import 'package:community_safety_app/features/incident/domain/entities/incident_entity.dart';
 import 'package:community_safety_app/features/incident/presentation/bloc/incident_bloc.dart';
@@ -439,26 +440,16 @@ class _AdminDispatchMapPageState extends State<AdminDispatchMapPage> {
                                 if (broadcastSnapshot.hasData) {
                                   for (final doc in broadcastSnapshot.data!.docs) {
                                     final data = doc.data() as Map<String, dynamic>;
-                                    final targetSector = data['targetSector'] as String? ?? 'All';
-
-                                    // Find incidents in this sector to center the alert circle
-                                    final targetIncidents = allIncidents.where((i) {
-                                      if (targetSector == 'All') return true;
-                                      final s = BarangaySectorHelper.normalizeSector(i.areaSector, i.resolvedAddress);
-                                      return s.toLowerCase().contains(targetSector.toLowerCase());
-                                    }).toList();
-
-                                    if (targetIncidents.isNotEmpty) {
+                                    final descriptors =
+                                        SirenCoverageHelper.mapCirclesForBroadcast(data);
+                                    for (final c in descriptors) {
                                       circles.add(
                                         Circle(
-                                          circleId: CircleId(doc.id),
-                                          center: LatLng(
-                                            targetIncidents.first.latitude,
-                                            targetIncidents.first.longitude,
-                                          ),
-                                          radius: 400, // 400 meter siren radius
-                                          fillColor: AdminColors.danger.withValues(alpha: 0.18),
-                                          strokeColor: AdminColors.danger.withValues(alpha: 0.8),
+                                          circleId: CircleId('${doc.id}_${c.idSuffix}'),
+                                          center: LatLng(c.lat, c.lng),
+                                          radius: c.radiusMeters,
+                                          fillColor: AdminColors.danger.withValues(alpha: 0.16),
+                                          strokeColor: AdminColors.danger.withValues(alpha: 0.85),
                                           strokeWidth: 2,
                                         ),
                                       );

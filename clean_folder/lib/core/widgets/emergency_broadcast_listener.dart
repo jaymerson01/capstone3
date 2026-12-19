@@ -1,11 +1,17 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:community_safety_app/core/services/station_audio_service.dart';
+import 'package:community_safety_app/core/utils/siren_coverage_helper.dart';
 import 'package:community_safety_app/core/widgets/emergency_siren_alert.dart';
+import 'package:community_safety_app/features/auth/domain/entities/user_entity.dart';
+import 'package:community_safety_app/features/auth/presentation/bloc/auth_bloc.dart';
+import 'package:community_safety_app/features/auth/presentation/bloc/auth_state.dart';
 import 'package:community_safety_app/l10n/app_localizations.dart';
 class EmergencyBroadcastListener extends StatefulWidget {
   final Widget child;
@@ -107,40 +113,119 @@ class _EmergencyBroadcastListenerState
           return bTime.compareTo(aTime);
         });
 
-        for (final doc in sortedDocs) {
-          final data = doc.data() as Map<String, dynamic>;
-          final broadcastId = doc.id;
-
-          // Check if broadcast was created recently (within last 15 minutes)
-          // If createdAt is null, it was just created with FieldValue.serverTimestamp()
-          final dynamic rawTime = data['createdAt'];
-          DateTime? createdDate;
-          if (rawTime is Timestamp) {
-            createdDate = rawTime.toDate();
-          } else if (rawTime is String) {
-            createdDate = DateTime.tryParse(rawTime);
-          }
-          final isRecent = createdDate == null ||
-              createdDate.isAfter(
-                  DateTime.now().subtract(const Duration(minutes: 15)));
-
-          if (!_dismissedBroadcastIds.contains(broadcastId) &&
-              !_isDialogShowing) {
-            if (isRecent) {
-              _showEmergencySirenDialog(broadcastId, data);
-              break;
-            } else {
-              // Stale broadcast from past session - auto-dismiss so it won't alert on app launch
-              _recordDismissal(broadcastId);
-            }
-          }
-        }
+        _handleBroadcastSnapshot(sortedDocs);
       },
 
       onError: (e) {
         debugPrint("Error listening to emergency broadcasts: $e");
       },
     );
+  }
+
+  UserEntity? _currentSignedInUser() {
+    try {
+      final state = context.read<AuthBloc>().state;
+      return state is Authenticated ? state.user : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<Position?> _resolveBestEffortPosition() async {
+    try {
+      final permission = await Geolocator.checkPermission();
+      if (permission != LocationPermission.whileInUse &&
+          permission != LocationPermission.always) {
+        return null;
+      }
+    } catch (_) {
+      return null;
+    }
+
+    try {
+      final last = await Geolocator.getLastKnownPosition();
+      if (last != null) return last;
+    } catch (_) {
+      // Unsupported on web or unavailable on some devices.
+    }
+
+    try {
+      return await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.medium,
+          timeLimit: Duration(seconds: 3),
+        ),
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _handleBroadcastSnapshot(
+      List<QueryDocumentSnapshot> sortedDocs) async {
+    final candidates = <QueryDocumentSnapshot>[];
+    bool needsPosition = false;
+
+    for (final doc in sortedDocs) {
+      final data = doc.data() as Map<String, dynamic>;
+      final broadcastId = doc.id;
+
+      // Check if broadcast was created recently (within last 15 minutes)
+      // If createdAt is null, it was just created with FieldValue.serverTimestamp()
+      final dynamic rawTime = data['createdAt'];
+      DateTime? createdDate;
+      if (rawTime is Timestamp) {
+        createdDate = rawTime.toDate();
+      } else if (rawTime is String) {
+        createdDate = DateTime.tryParse(rawTime);
+      }
+      final isRecent = createdDate == null ||
+          createdDate.isAfter(
+              DateTime.now().subtract(const Duration(minutes: 15)));
+
+      if (_dismissedBroadcastIds.contains(broadcastId) || _isDialogShowing) {
+        continue;
+      }
+      if (!isRecent) {
+        // Stale broadcast from past session - auto-dismiss so it won't alert on app launch
+        _recordDismissal(broadcastId);
+        continue;
+      }
+
+      candidates.add(doc);
+      if (SirenCoverageHelper.resolveMode(data) != SirenTargetMode.all) {
+        needsPosition = true;
+      }
+    }
+
+    if (candidates.isEmpty || _isDialogShowing) return;
+
+    final user = _currentSignedInUser();
+    final Position? position =
+        needsPosition ? await _resolveBestEffortPosition() : null;
+
+    if (!mounted || _isDialogShowing) return;
+
+    for (final doc in candidates) {
+      final broadcastId = doc.id;
+      if (_dismissedBroadcastIds.contains(broadcastId)) continue;
+      final data = doc.data() as Map<String, dynamic>;
+
+      final shouldAlert = SirenCoverageHelper.shouldDeliverSiren(
+        broadcastData: data,
+        userLat: position?.latitude,
+        userLng: position?.longitude,
+        userBarangayArea: user?.barangayArea,
+        userAddress: user?.address,
+      );
+      if (!shouldAlert) {
+        // Do not permanently dismiss so moving into the target area still alerts.
+        continue;
+      }
+
+      _showEmergencySirenDialog(broadcastId, data);
+      break;
+    }
   }
 
   Future<void> _triggerSirenHaptics() async {
@@ -160,7 +245,7 @@ class _EmergencyBroadcastListenerState
 
     final title = data['title'] as String? ?? AppLocalizations.of(context).broadcastDefaultTitle;
     final alertType = data['alertType'] as String? ?? AppLocalizations.of(context).broadcastDefaultType;
-    final sector = data['sector'] as String? ?? AppLocalizations.of(context).dashboardAllSectors;
+    final sector = SirenCoverageHelper.formatCoverageFromData(data);
     final message = data['message'] as String? ??
         AppLocalizations.of(context).broadcastDefaultMessage;
     final source =

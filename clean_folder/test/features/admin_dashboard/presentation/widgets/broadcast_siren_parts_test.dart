@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:community_safety_app/core/theme/app_theme.dart';
+import 'package:community_safety_app/core/utils/siren_coverage_helper.dart';
 import 'package:community_safety_app/features/admin_dashboard/presentation/widgets/broadcast_siren_parts.dart';
 
 const _types = [
@@ -197,5 +198,93 @@ void main() {
     await tester.pump();
     await tester.tap(button);
     expect(log.events, isEmpty);
+  });
+
+  testWidgets('hybrid coverage selector switches modes, villages, and radius', (
+    tester,
+  ) async {
+    SirenTargetMode mode = SirenTargetMode.all;
+    List<String> selected = [];
+    String anchor = 'Barangay Moonwalk Center';
+    int radius = 500;
+    final titleCtrl = TextEditingController();
+    final msgCtrl = TextEditingController();
+    final latCtrl = TextEditingController(text: '14.4918');
+    final lngCtrl = TextEditingController(text: '121.0147');
+    addTearDown(titleCtrl.dispose);
+    addTearDown(msgCtrl.dispose);
+    addTearDown(latCtrl.dispose);
+    addTearDown(lngCtrl.dispose);
+
+    const villages = ['Airport Village', 'Cecilia Village', 'Scarlet Homes'];
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.admin(),
+        home: Scaffold(
+          body: StatefulBuilder(
+            builder: (context, setState) {
+              return SingleChildScrollView(
+                child: BroadcastTransmitForm(
+                  titleController: titleCtrl,
+                  messageController: msgCtrl,
+                  alertTypes: _types,
+                  alertType: 'Fire Alarm',
+                  onAlertTypeChanged: (_) {},
+                  sectors: _sectors,
+                  sector: 'All Barangay Moonwalk',
+                  onSectorChanged: (_) {},
+                  targetMode: mode,
+                  onTargetModeChanged: (m) => setState(() => mode = m),
+                  availableSectors: villages,
+                  selectedSectors: selected,
+                  onSelectedSectorsChanged: (next) =>
+                      setState(() => selected = next),
+                  radiusAnchor: anchor,
+                  onRadiusAnchorChanged: (a) => setState(() => anchor = a),
+                  radiusMeters: radius,
+                  onRadiusMetersChanged: (r) => setState(() => radius = r),
+                  latController: latCtrl,
+                  lngController: lngCtrl,
+                  coveragePreview: SirenCoverageHelper.formatCoverageSummary(
+                    mode: mode,
+                    targetSectors: selected,
+                    radiusAnchorLabel: anchor,
+                    radiusMeters: radius,
+                  ),
+                  busy: false,
+                  onTransmit: () {},
+                ),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('TARGET COVERAGE'), findsOneWidget);
+    expect(find.text('Coverage: All Barangay Moonwalk'), findsOneWidget);
+
+    await tester.tap(find.text('Specific Villages'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Airport Village'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Scarlet Homes'));
+    await tester.pumpAndSettle();
+    expect(find.text('2 selected'), findsOneWidget);
+    expect(
+      find.text('Coverage: Airport Village, Scarlet Homes'),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.text('Pin + Radius'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('1 km'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Coverage: 1 km radius of Barangay Moonwalk Center'),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
   });
 }

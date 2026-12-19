@@ -8,6 +8,7 @@ import 'package:community_safety_app/features/notifications/data/datasources/not
 import 'package:community_safety_app/features/notifications/data/models/notification_model.dart';
 import 'package:community_safety_app/core/services/injection_container.dart';
 import 'package:community_safety_app/core/utils/barangay_sector_helper.dart';
+import 'package:community_safety_app/core/utils/siren_coverage_helper.dart';
 import 'package:community_safety_app/features/admin_dashboard/data/datasources/audit_log_remote_data_source.dart';
 import 'package:community_safety_app/core/services/station_audio_service.dart';
 
@@ -425,8 +426,31 @@ class AdminHeader extends StatelessWidget {
   void _showBroadcastModal(BuildContext context, {int initialTab = 0}) {
     final titleController = TextEditingController();
     final messageController = TextEditingController();
+    final availableSectors = BarangaySectorHelper.recognizedSectors
+        .where((s) => s != 'Other (Barangay Moonwalk)')
+        .toList(growable: false);
+    const String moonwalkCenterAnchor = 'Barangay Moonwalk Center';
+    String radiusAnchor = availableSectors.contains('Moonwalk Village Phase 1')
+        ? 'Moonwalk Village Phase 1'
+        : moonwalkCenterAnchor;
+    final initialCentroid =
+        SirenCoverageHelper.centroidForSector(radiusAnchor) ??
+            (
+              lat: SirenCoverageHelper.allBarangayLat,
+              lng: SirenCoverageHelper.allBarangayLng,
+            );
+    final latController = TextEditingController(
+      text: initialCentroid.lat.toStringAsFixed(4),
+    );
+    final lngController = TextEditingController(
+      text: initialCentroid.lng.toStringAsFixed(4),
+    );
+
     String alertType = "Fire Alarm";
     String targetSector = "All Barangay Moonwalk";
+    SirenTargetMode targetMode = SirenTargetMode.all;
+    List<String> selectedSectors = [];
+    int radiusMeters = 500;
     bool isBroadcasting = false;
     int currentTab = initialTab;
     // One listener for the whole dialog, so picking an alert type next to
@@ -442,6 +466,39 @@ class AdminHeader extends StatelessWidget {
       builder: (dialogCtx) {
         return StatefulBuilder(
           builder: (context, setDialogState) {
+            double? parsedLat() => double.tryParse(latController.text.trim());
+            double? parsedLng() => double.tryParse(lngController.text.trim());
+
+            ({double lat, double lng}) resolveRadiusCoordinates() {
+              final lat = parsedLat();
+              final lng = parsedLng();
+              if (lat != null && lng != null) {
+                return (lat: lat, lng: lng);
+              }
+              return SirenCoverageHelper.centroidForSector(radiusAnchor) ??
+                  (
+                    lat: SirenCoverageHelper.allBarangayLat,
+                    lng: SirenCoverageHelper.allBarangayLng,
+                  );
+            }
+
+            String buildCoveragePreview() {
+              if (targetMode == SirenTargetMode.sectors &&
+                  selectedSectors.isEmpty) {
+                return "Select at least one village";
+              }
+              final coords = resolveRadiusCoordinates();
+              return SirenCoverageHelper.formatCoverageSummary(
+                mode: targetMode,
+                targetSectors: selectedSectors,
+                radiusAnchorLabel:
+                    targetMode == SirenTargetMode.radius ? radiusAnchor : null,
+                targetLat: coords.lat,
+                targetLng: coords.lng,
+                radiusMeters: radiusMeters,
+              );
+            }
+
             Future<void> deleteRecord(String docId) async {
               await FirebaseFirestore.instance
                   .collection('broadcasts')
@@ -498,6 +555,32 @@ class AdminHeader extends StatelessWidget {
               final message = messageController.text.trim();
               if (title.isEmpty) return;
 
+              if (targetMode == SirenTargetMode.sectors &&
+                  selectedSectors.isEmpty) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    backgroundColor: AdminColors.cardBackground,
+                    content: Text(
+                      "Select at least one village to target.",
+                      style: TextStyle(color: Colors.white),
+                    ),
+                    behavior: SnackBarBehavior.floating,
+                  ),
+                );
+                return;
+              }
+
+              final radiusCoords = resolveRadiusCoordinates();
+              final coverageSummary = SirenCoverageHelper.formatCoverageSummary(
+                mode: targetMode,
+                targetSectors: selectedSectors,
+                radiusAnchorLabel:
+                    targetMode == SirenTargetMode.radius ? radiusAnchor : null,
+                targetLat: radiusCoords.lat,
+                targetLng: radiusCoords.lng,
+                radiusMeters: radiusMeters,
+              );
+
               setDialogState(() => isBroadcasting = true);
               try {
                 await FirebaseFirestore.instance
@@ -505,36 +588,53 @@ class AdminHeader extends StatelessWidget {
                     .add({
                   'title': title,
                   'alertType': alertType,
-                  'sector': targetSector,
+                  'targetMode': targetMode.value,
+                  'sector': coverageSummary,
+                  'targetSector': coverageSummary,
+                  'targetSectors': targetMode == SirenTargetMode.sectors
+                      ? List<String>.from(selectedSectors)
+                      : <String>[],
+                  'targetLat': targetMode == SirenTargetMode.radius
+                      ? radiusCoords.lat
+                      : null,
+                  'targetLng': targetMode == SirenTargetMode.radius
+                      ? radiusCoords.lng
+                      : null,
+                  'radiusMeters': targetMode == SirenTargetMode.radius
+                      ? radiusMeters
+                      : null,
+                  'radiusAnchor': targetMode == SirenTargetMode.radius
+                      ? radiusAnchor
+                      : null,
                   'message': message,
                   'createdAt': FieldValue.serverTimestamp(),
                   'isActive': true,
-                  'source':
-                      'Barangay Moonwalk Command Center',
+                  'source': 'Barangay Moonwalk Command Center',
                 });
 
-                // Dispatch in-app notification to all citizens
+                // Dispatch in-app notification to citizens
                 await NotificationService().sendNotification(
                   recipientId: 'all_residents',
                   title: '🚨 MUNICIPAL SIREN: $title',
                   message:
-                      '[$alertType • $targetSector] ${message.isNotEmpty ? message : "Immediate safety precautions advised by authorities."}',
+                      '[$alertType • $coverageSummary] ${message.isNotEmpty ? message : "Immediate safety precautions advised by authorities."}',
                   type: 'siren',
                 );
 
                 await sl<AuditLogRemoteDataSource>().recordLog(
                   actionType: 'Emergency Siren',
-                  details: 'Transmitted emergency siren broadcast: "$title" [$alertType • $targetSector]',
+                  details:
+                      'Transmitted emergency siren broadcast: "$title" [$alertType • $coverageSummary]',
                 );
 
                 if (context.mounted) {
                   Navigator.pop(dialogCtx);
                   ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
+                    SnackBar(
                       backgroundColor: AdminColors.danger,
                       content: Text(
-                        "🚨 Emergency Broadcast Dispatched to Barangay Moonwalk!",
-                        style: TextStyle(
+                        "🚨 Emergency Broadcast Dispatched ($coverageSummary)!",
+                        style: const TextStyle(
                             color: Colors.white,
                             fontWeight: FontWeight.bold),
                       ),
@@ -596,7 +696,7 @@ class AdminHeader extends StatelessWidget {
                             data['title'] as String? ?? "Emergency Broadcast";
                         final type = data['alertType'] as String? ?? "Siren";
                         final sector =
-                            data['sector'] as String? ?? "All Sectors";
+                            SirenCoverageHelper.formatCoverageFromData(data);
                         final message = data['message'] as String? ?? "";
                         final createdAt = data['createdAt'] as Timestamp?;
                         final dateStr = createdAt != null
@@ -632,6 +732,37 @@ class AdminHeader extends StatelessWidget {
                   sector: targetSector,
                   onSectorChanged: (v) =>
                       setDialogState(() => targetSector = v),
+                  targetMode: targetMode,
+                  onTargetModeChanged: (mode) =>
+                      setDialogState(() => targetMode = mode),
+                  availableSectors: availableSectors,
+                  selectedSectors: selectedSectors,
+                  onSelectedSectorsChanged: (next) =>
+                      setDialogState(() => selectedSectors = next),
+                  radiusAnchor: radiusAnchor,
+                  onRadiusAnchorChanged: (anchor) {
+                    setDialogState(() {
+                      radiusAnchor = anchor;
+                      final centroid = anchor == moonwalkCenterAnchor
+                          ? (
+                              lat: SirenCoverageHelper.allBarangayLat,
+                              lng: SirenCoverageHelper.allBarangayLng,
+                            )
+                          : (SirenCoverageHelper.centroidForSector(anchor) ??
+                              (
+                                lat: SirenCoverageHelper.allBarangayLat,
+                                lng: SirenCoverageHelper.allBarangayLng,
+                              ));
+                      latController.text = centroid.lat.toStringAsFixed(4);
+                      lngController.text = centroid.lng.toStringAsFixed(4);
+                    });
+                  },
+                  radiusMeters: radiusMeters,
+                  onRadiusMetersChanged: (r) =>
+                      setDialogState(() => radiusMeters = r),
+                  latController: latController,
+                  lngController: lngController,
+                  coveragePreview: buildCoveragePreview(),
                   busy: isBroadcasting,
                   onTransmit: transmitSiren,
                 ),
@@ -640,7 +771,12 @@ class AdminHeader extends StatelessWidget {
           },
         );
       },
-    );
+    ).whenComplete(() {
+      titleController.dispose();
+      messageController.dispose();
+      latController.dispose();
+      lngController.dispose();
+    });
   }
 
   void _showAdminNotificationsModal(BuildContext context) {
