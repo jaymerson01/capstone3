@@ -35,6 +35,8 @@ import 'package:community_safety_app/features/incident_reporting/presentation/pa
 import 'package:community_safety_app/features/notifications/data/datasources/notification_service.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:community_safety_app/features/auth/presentation/pages/terms_page.dart';
+import 'package:community_safety_app/features/restrictions/presentation/account_status_watcher.dart';
+import 'package:community_safety_app/features/restrictions/presentation/restricted_account_screen.dart';
 import 'package:community_safety_app/core/widgets/nearby_incident_alerts.dart';
 
 
@@ -178,6 +180,11 @@ class ResidentAuthWrapper extends StatelessWidget {
             return;
           }
 
+          if (!state.user.isActive) {
+            NotificationService().stopForegroundNotificationListener();
+            return;
+          }
+
           // Neighbors' reports once verified, otherwise only their own.
           context.read<IncidentBloc>().add(ResidentAccess.streamFor(state.user));
 
@@ -205,20 +212,36 @@ class ResidentAuthWrapper extends StatelessWidget {
         }
 
         if (state is Authenticated && !state.user.isAdmin && !state.user.isResponder) {
-          final isVerified = (FirebaseAuth.instance.currentUser?.emailVerified ?? false) || state.user.isVerified;
-          if (!isVerified) {
-            return EmailVerificationPage(user: state.user);
+          if (!state.user.isActive) {
+            return AccountStatusWatcher(
+              key: ValueKey('account_status_${state.user.id}'),
+              user: state.user,
+              child: RestrictedAccountScreen(user: state.user),
+            );
           }
 
-          return TermsGate(
-            user: state.user,
-            child: VerificationWatcher(
-              key: ValueKey(state.user.id),
+          final isVerified = (FirebaseAuth.instance.currentUser?.emailVerified ?? false) || state.user.isVerified;
+          if (!isVerified) {
+            return AccountStatusWatcher(
+              key: ValueKey('account_status_${state.user.id}'),
               user: state.user,
-              child: NearbyIncidentAlerts(
+              child: EmailVerificationPage(user: state.user),
+            );
+          }
+
+          return AccountStatusWatcher(
+            key: ValueKey('account_status_${state.user.id}'),
+            user: state.user,
+            child: TermsGate(
+              user: state.user,
+              child: VerificationWatcher(
+                key: ValueKey(state.user.id),
                 user: state.user,
-                navigatorKey: residentNavigatorKey,
-                child: const ResidentNavShell(),
+                child: NearbyIncidentAlerts(
+                  user: state.user,
+                  navigatorKey: residentNavigatorKey,
+                  child: const ResidentNavShell(),
+                ),
               ),
             ),
           );

@@ -132,6 +132,7 @@ class AdminHeader extends StatelessWidget {
         email: "admin@safe.gov",
         photoUrl: null,
         compact: compact,
+        isSuperAdmin: false,
       );
     }
 
@@ -152,6 +153,7 @@ class AdminHeader extends StatelessWidget {
             (currentFirebaseUser?.email ?? "admin@safe.gov");
         final photoUrl = (data?['photoUrl'] as String?) ??
             currentFirebaseUser?.photoURL;
+        final isSuperAdmin = data?['isSuperAdmin'] == true;
 
         return _renderUserPill(
           context,
@@ -159,6 +161,7 @@ class AdminHeader extends StatelessWidget {
           email: email,
           photoUrl: photoUrl,
           compact: compact,
+          isSuperAdmin: isSuperAdmin,
         );
       },
     );
@@ -170,7 +173,13 @@ class AdminHeader extends StatelessWidget {
     required String email,
     String? photoUrl,
     required bool compact,
+    required bool isSuperAdmin,
   }) {
+    final roleLabel = isSuperAdmin ? "Super Admin" : "Dispatch Admin";
+    final badgeColor = isSuperAdmin ? AdminColors.violetLight : AdminColors.cyanSoft;
+    final badgeIcon = isSuperAdmin
+        ? Icons.verified_user_rounded
+        : Icons.shield_rounded;
     final initial = displayName.trim().isNotEmpty
         ? displayName.trim()[0].toUpperCase()
         : (email.isNotEmpty ? email[0].toUpperCase() : 'A');
@@ -275,23 +284,21 @@ class AdminHeader extends StatelessWidget {
                         padding: const EdgeInsets.symmetric(
                             horizontal: 7, vertical: 2),
                         decoration: BoxDecoration(
-                          color: AdminColors.success.withValues(alpha: 0.15),
+                          color: badgeColor.withValues(alpha: 0.15),
                           borderRadius: BorderRadius.circular(6),
                           border: Border.all(
-                            color:
-                                AdminColors.success.withValues(alpha: 0.35),
+                            color: badgeColor.withValues(alpha: 0.35),
                           ),
                         ),
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Icon(Icons.shield_rounded,
-                                color: AdminColors.success, size: 11),
-                            SizedBox(width: 4),
+                            Icon(badgeIcon, color: badgeColor, size: 11),
+                            const SizedBox(width: 4),
                             Text(
-                              "Admin",
+                              roleLabel,
                               style: TextStyle(
-                                color: AdminColors.success,
+                                color: badgeColor,
                                 fontSize: 10.5,
                                 fontWeight: FontWeight.w800,
                                 letterSpacing: 0.3,
@@ -390,6 +397,7 @@ class AdminHeader extends StatelessWidget {
           initial: initial,
           photoUrl: photoUrl,
           compact: compact,
+          roleLabel: roleLabel,
         ),
       ),
     ),

@@ -20,17 +20,21 @@ class UserModel extends UserEntity {
     super.mfaEnabled = false,
     super.acceptedTermsVersion,
     super.department,
+    super.restrictionCategory,
+    super.restrictionReason,
+    super.restrictedAt,
+    super.restrictedBy,
+    super.restrictedUntil,
   });
 
+  static DateTime? _parseDate(dynamic value) {
+    if (value is Timestamp) return value.toDate();
+    if (value is String) return DateTime.tryParse(value);
+    return null;
+  }
+
   factory UserModel.fromMap(Map<String, dynamic> data, String id) {
-    DateTime? parsedCreatedAt;
-    if (data['createdAt'] != null) {
-      if (data['createdAt'] is Timestamp) {
-        parsedCreatedAt = (data['createdAt'] as Timestamp).toDate();
-      } else if (data['createdAt'] is String) {
-        parsedCreatedAt = DateTime.tryParse(data['createdAt']);
-      }
-    }
+    final parsedCreatedAt = _parseDate(data['createdAt']);
 
     return UserModel(
       id: id,
@@ -51,6 +55,11 @@ class UserModel extends UserEntity {
       mfaEnabled: data['mfaEnabledAt'] != null,
       acceptedTermsVersion: data['termsVersion'] as String?,
       department: data['department'] as String?,
+      restrictionCategory: data['restrictionCategory'] as String?,
+      restrictionReason: data['restrictionReason'] as String?,
+      restrictedAt: _parseDate(data['restrictedAt']),
+      restrictedBy: data['restrictedBy'] as String?,
+      restrictedUntil: _parseDate(data['restrictedUntil']),
     );
   }
 
@@ -96,6 +105,11 @@ class UserModel extends UserEntity {
     bool? mfaEnabled,
     String? acceptedTermsVersion,
     String? department,
+    String? restrictionCategory,
+    String? restrictionReason,
+    DateTime? restrictedAt,
+    String? restrictedBy,
+    DateTime? restrictedUntil,
   }) {
     return UserModel(
       id: id ?? this.id,
@@ -115,6 +129,11 @@ class UserModel extends UserEntity {
       mfaEnabled: mfaEnabled ?? this.mfaEnabled,
       acceptedTermsVersion: acceptedTermsVersion ?? this.acceptedTermsVersion,
       department: department ?? this.department,
+      restrictionCategory: restrictionCategory ?? this.restrictionCategory,
+      restrictionReason: restrictionReason ?? this.restrictionReason,
+      restrictedAt: restrictedAt ?? this.restrictedAt,
+      restrictedBy: restrictedBy ?? this.restrictedBy,
+      restrictedUntil: restrictedUntil ?? this.restrictedUntil,
     );
   }
 }

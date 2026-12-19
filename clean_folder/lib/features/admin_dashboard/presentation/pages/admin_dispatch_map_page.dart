@@ -200,7 +200,7 @@ class _AdminDispatchMapPageState extends State<AdminDispatchMapPage> {
       final admin = FirebaseAuth.instance.currentUser;
       final etaSnippet = (eta != null && eta.trim().isNotEmpty) ? " | ETA: $eta" : "";
       sl<AuditLogRemoteDataSource>().recordLog(
-        actionType: 'STATUS_UPDATE',
+        actionType: 'Status Update',
         details: 'Map Dispatch: Changed case status to "$newStatus"$etaSnippet',
         targetId: inc.id,
         adminName: admin?.displayName ?? 'Desk Officer',

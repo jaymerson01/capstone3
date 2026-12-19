@@ -67,7 +67,8 @@ service cloud.firestore {
 
     // Fields only an admin may change on a user profile.
     function protectedUserFields() {
-      return ['role', 'status', 'isActive', 'isVerified', 'isSuperAdmin', 'department'];
+      return ['role', 'status', 'isActive', 'isVerified', 'isSuperAdmin', 'department',
+              'restrictionCategory', 'restrictionReason', 'restrictedAt', 'restrictedBy', 'restrictedUntil'];
     }
 
     // Contact details that must never sit in the public incident document.
@@ -89,13 +90,18 @@ service cloud.firestore {
         request.resource.data.get('isSuperAdmin', false) == false;
 
       // Owners edit their own details but never role / suspension / verification.
-      // Admins moderate accounts; only a super admin changes who is an admin.
-      allow update: if (isAdmin() && !changedKeys().hasAny(['role', 'isSuperAdmin'])) ||
-        isSuperAdmin() ||
+      // Dispatch admins may only update isVerified on resident accounts;
+      // super admins retain full update access.
+      allow update: if isSuperAdmin() ||
+        (isAdmin() &&
+          resource.data.get('role', 'resident') == 'resident' &&
+          changedKeys().hasOnly(['isVerified']) &&
+          request.resource.data.isVerified is bool) ||
         (isOwner(userId) && !changedKeys().hasAny(protectedUserFields()));
 
-      // Right to erasure (RA 10173): owners may delete their own profile.
-      allow delete: if isOwner(userId) || isAdmin();
+      // Right to erasure (RA 10173): owners may delete their own profile;
+      // only super admins may delete other accounts.
+      allow delete: if isOwner(userId) || isSuperAdmin();
     }
 
     // ── 1b. Admin two-step verification keys ──────────────────────────
@@ -125,6 +131,35 @@ service cloud.firestore {
         request.resource.data.image.size() < 900000 &&
         request.resource.data.submittedAt == request.time;
       allow update, delete: if isAdmin();
+    }
+
+    // ── 1d. Restriction appeals ───────────────────────────────────────
+    // Restricted residents submit an appeal for Super Admin review.
+    // Owners and admins may read; only Super Admins may approve, deny, or delete.
+    match /restriction_appeals/{userId} {
+      function isValidResidentAppeal(uid) {
+        let data = request.resource.data;
+        return data.keys().hasOnly(['uid', 'userName', 'userEmail', 'restrictionCategory',
+                                    'restrictionReason', 'message', 'status', 'submittedAt']) &&
+          data.uid == uid &&
+          data.status == 'pending' &&
+          data.message is string &&
+          data.message.size() >= 10 &&
+          data.message.size() <= 1000 &&
+          data.submittedAt == request.time &&
+          (!('userName' in data) || (data.userName is string && data.userName.size() <= 200)) &&
+          (!('userEmail' in data) || (data.userEmail is string && data.userEmail.size() <= 320)) &&
+          (!('restrictionCategory' in data) || (data.restrictionCategory is string && data.restrictionCategory.size() <= 100)) &&
+          (!('restrictionReason' in data) || (data.restrictionReason is string && data.restrictionReason.size() <= 1000));
+      }
+
+      allow read: if isOwner(userId) || isAdmin();
+      allow create, update: if isOwner(userId) &&
+        !isActiveUser() &&
+        exists(userDoc()) &&
+        get(userDoc()).data.get('role', 'resident') == 'resident' &&
+        isValidResidentAppeal(userId);
+      allow update, delete: if isSuperAdmin();
     }
 
     // ── 2. Incidents (public part) ────────────────────────────────────
@@ -167,7 +202,8 @@ service cloud.firestore {
       allow update: if isAdmin() || isValidUpvote() || isOwnerPendingEdit() || isOwnerRating() ||
         isResponderAccept() || isResponderProgress();
 
-      allow delete: if isAdmin();
+      // Only super admins may permanently delete incident records.
+      allow delete: if isSuperAdmin();
 
       function isValidUpvote() {
         let oldIds = resource.data.get('validatedUserIds', []);
@@ -243,7 +279,8 @@ service cloud.firestore {
         allow create: if isAdmin() || (isActiveUser() &&
           request.resource.data.reporterId == request.auth.uid &&
           getAfter(/databases/$(database)/documents/incidents/$(incidentId)).data.reporterId == request.auth.uid);
-        allow update, delete: if isAdmin();
+        allow update: if isAdmin();
+        allow delete: if isSuperAdmin();
       }
     }
 

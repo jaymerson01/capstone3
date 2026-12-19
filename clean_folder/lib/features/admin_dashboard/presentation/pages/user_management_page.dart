@@ -18,6 +18,9 @@ import 'package:community_safety_app/features/admin_dashboard/presentation/widge
 import 'package:community_safety_app/features/admin_dashboard/presentation/widgets/admin_ui.dart';
 import 'package:community_safety_app/core/utils/departments.dart';
 import 'package:community_safety_app/features/verification/data/verification_repository.dart';
+import 'package:community_safety_app/features/restrictions/data/restriction_appeal_repository.dart';
+import 'package:community_safety_app/features/notifications/data/datasources/notification_service.dart';
+import 'package:intl/intl.dart';
 import 'dart:async';
 
 class UserManagementPage extends StatefulWidget {
@@ -37,6 +40,12 @@ class _UserManagementPageState extends State<UserManagementPage> {
   StreamSubscription<Map<String, VerificationRequest>>? _pendingSubscription;
   Map<String, VerificationRequest> _pendingIds = const {};
 
+  // Pending restriction appeals submitted by suspended residents, by uid.
+  final RestrictionAppealRepository _restrictions =
+      RestrictionAppealRepository();
+  StreamSubscription<Map<String, RestrictionAppeal>>? _appealsSubscription;
+  Map<String, RestrictionAppeal> _pendingAppeals = const {};
+
   @override
   void initState() {
     super.initState();
@@ -46,11 +55,18 @@ class _UserManagementPageState extends State<UserManagementPage> {
       },
       onError: (Object e) => debugPrint('[UserManagement] ID requests unavailable: $e'),
     );
+    _appealsSubscription = _restrictions.watchPendingByUid().listen(
+      (appeals) {
+        if (mounted) setState(() => _pendingAppeals = appeals);
+      },
+      onError: (Object e) => debugPrint('[UserManagement] Appeals unavailable: $e'),
+    );
   }
 
   @override
   void dispose() {
     _pendingSubscription?.cancel();
+    _appealsSubscription?.cancel();
     super.dispose();
   }
 
@@ -80,10 +96,29 @@ class _UserManagementPageState extends State<UserManagementPage> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   // ── Title & Header ─────────────────────────────────────
-                  const AdminPageTitle(
+                  AdminPageTitle(
                     title: "Citizen Directory & User Management",
                     subtitle:
                         "Registered Barangay Moonwalk residents, emergency contact dossiers, and moderation",
+                    trailing: [
+                      if (iAmSuperAdmin)
+                        AdminButton(
+                          label: _pendingAppeals.isNotEmpty
+                              ? "Appeals (${_pendingAppeals.length})"
+                              : "Appeals Queue",
+                          icon: Icons.gavel_rounded,
+                          style: _pendingAppeals.isNotEmpty
+                              ? AdminButtonStyle.cyan
+                              : AdminButtonStyle.slate,
+                          onPressed: () => _showAppealsQueueDialog(context),
+                        )
+                      else
+                        const AdminPill(
+                          label: "Dispatch Admin · View & Verify Only",
+                          tone: AdminTone.blue,
+                          icon: Icons.shield_outlined,
+                        ),
+                    ],
                   ),
                   const SizedBox(height: 20),
 
@@ -441,7 +476,7 @@ class _UserManagementPageState extends State<UserManagementPage> {
                                               label: user.isSuperAdmin
                                                   ? "Super Admin"
                                                   : user.isAdmin
-                                                      ? "Barangay Admin"
+                                                      ? "Dispatch Admin"
                                                       : user.isResponder
                                                           ? "Responder · ${Department.fromId(user.department)?.label ?? 'No department'}"
                                                           : "Citizen Resident",
@@ -535,49 +570,89 @@ class _UserManagementPageState extends State<UserManagementPage> {
                                                 user,
                                               ),
                                             ),
-                                            const SizedBox(width: 6),
-                                            // Suspend / Reactivate Account Toggle
-                                            AdminIconAction(
-                                              icon: isActive
-                                                  ? Icons.block_flipped
-                                                  : Icons.check_circle_outline,
-                                              tone: isActive
-                                                  ? AdminTone.red
-                                                  : AdminTone.green,
-                                              tooltip: isActive
-                                                  ? "Suspend Account (Spam / Fake Reports)"
-                                                  : "Reactivate Account",
-                                              onPressed: () =>
-                                                  _toggleUserActiveStatus(
-                                                context,
-                                                user,
+                                            if (iAmSuperAdmin &&
+                                                user.id !=
+                                                    FirebaseAuth.instance
+                                                        .currentUser?.uid) ...[
+                                              const SizedBox(width: 6),
+                                              // Suspend / Reactivate Account Toggle (Super Admin only)
+                                              AdminIconAction(
+                                                icon: isActive
+                                                    ? Icons.block_flipped
+                                                    : Icons.check_circle_outline,
+                                                tone: isActive
+                                                    ? AdminTone.red
+                                                    : AdminTone.green,
+                                                tooltip: isActive
+                                                    ? "Suspend Account (Spam / Fake Reports)"
+                                                    : "Reactivate Account",
+                                                onPressed: () =>
+                                                    _toggleUserActiveStatus(
+                                                  context,
+                                                  user,
+                                                ),
                                               ),
-                                            ),
-                                            const SizedBox(width: 6),
+                                            ],
+                                            if (iAmSuperAdmin &&
+                                                _pendingAppeals
+                                                    .containsKey(user.id)) ...[
+                                              const SizedBox(width: 6),
+                                              AdminIconAction(
+                                                icon: Icons.gavel_rounded,
+                                                tone: AdminTone.yellow,
+                                                tooltip:
+                                                    "Review Restriction Appeal",
+                                                onPressed: () => _reviewAppeal(
+                                                  context,
+                                                  user,
+                                                  _pendingAppeals[user.id]!,
+                                                ),
+                                              ),
+                                            ],
                                             if (_pendingIds.containsKey(user.id)) ...[
+                                              const SizedBox(width: 6),
                                               AdminIconAction(
                                                 icon: Icons.badge_rounded,
                                                 tone: AdminTone.yellow,
                                                 tooltip: "Review the ID they sent",
                                                 onPressed: () => _reviewId(context, user, _pendingIds[user.id]!),
                                               ),
-                                              const SizedBox(width: 6),
                                             ],
-                                            // Verify Resident Toggle
-                                            AdminIconAction(
-                                              icon: user.isVerified
-                                                  ? Icons.verified
-                                                  : Icons.verified_outlined,
-                                              tone: AdminTone.cyan,
-                                              tooltip: user.isVerified
-                                                  ? "Revoke Barangay Residency Verification"
-                                                  : "Verify Barangay Residency",
-                                              onPressed: () =>
-                                                  _toggleUserVerification(
-                                                context,
-                                                user,
+                                            if (!user.isAdmin &&
+                                                !user.isResponder) ...[
+                                              const SizedBox(width: 6),
+                                              // Verify Resident Toggle
+                                              AdminIconAction(
+                                                icon: user.isVerified
+                                                    ? Icons.verified
+                                                    : Icons.verified_outlined,
+                                                tone: AdminTone.cyan,
+                                                tooltip: user.isVerified
+                                                    ? "Revoke Barangay Residency Verification"
+                                                    : "Verify Barangay Residency",
+                                                onPressed: () =>
+                                                    _toggleUserVerification(
+                                                  context,
+                                                  user,
+                                                ),
                                               ),
-                                            ),
+                                            ],
+                                            if (iAmSuperAdmin &&
+                                                AppConfig.enableResponderPortal &&
+                                                user.isResponder) ...[
+                                              const SizedBox(width: 6),
+                                              AdminIconAction(
+                                                icon: Icons.swap_horiz_rounded,
+                                                tone: AdminTone.orange,
+                                                tooltip:
+                                                    "Change Responder Department",
+                                                onPressed: () =>
+                                                    _showChangeDepartmentDialog(
+                                                  context,
+                                                  user,
+                                                ),
+                                              ),
+                                            ],
                                             if (iAmSuperAdmin &&
                                                 user.isAdmin &&
                                                 user.mfaEnabled) ...[
@@ -794,6 +869,56 @@ class _UserManagementPageState extends State<UserManagementPage> {
                     ? "${user.createdAt!.day}/${user.createdAt!.month}/${user.createdAt!.year}"
                     : "Verified Member",
               ),
+
+              if (!user.isActive) ...[
+                const SizedBox(height: 18),
+                _dossierSectionHeader("Account Restriction Details"),
+                const SizedBox(height: 8),
+                AdminInset(
+                  tone: AdminTone.red,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      AdminDetailRow(
+                        icon: Icons.category_outlined,
+                        label: "Category: ",
+                        value: user.restrictionCategory ?? "Policy Violation",
+                        labelWidth: 110,
+                      ),
+                      AdminDetailRow(
+                        icon: Icons.description_outlined,
+                        label: "Reason: ",
+                        value: user.restrictionReason ?? "Not recorded",
+                        labelWidth: 110,
+                      ),
+                      if (user.restrictedBy != null &&
+                          user.restrictedBy!.isNotEmpty)
+                        AdminDetailRow(
+                          icon: Icons.shield_outlined,
+                          label: "Restricted By: ",
+                          value: user.restrictedBy!,
+                          labelWidth: 110,
+                        ),
+                      if (user.restrictedAt != null)
+                        AdminDetailRow(
+                          icon: Icons.event_outlined,
+                          label: "Date: ",
+                          value: DateFormat('MMM d, yyyy · HH:mm')
+                              .format(user.restrictedAt!),
+                          labelWidth: 110,
+                        ),
+                      AdminDetailRow(
+                        icon: Icons.schedule_rounded,
+                        label: "Duration: ",
+                        value: user.restrictedUntil != null
+                            ? "Until ${DateFormat('MMM d, yyyy').format(user.restrictedUntil!)}"
+                            : "Indefinite",
+                        labelWidth: 110,
+                      ),
+                    ],
+                  ),
+                ),
+              ],
 
               const SizedBox(height: 18),
               // EMERGENCY CONTACT DOSSIER (Critical for dispatchers!)
@@ -1137,68 +1262,68 @@ class _UserManagementPageState extends State<UserManagementPage> {
     );
   }
 
-  // ── Moderation: Suspend / Reactivate Account ───────────────────────────
+  // ── Moderation: Restrict / Reactivate Account ──────────────────────────
   Future<void> _toggleUserActiveStatus(
     BuildContext context,
     UserEntity user,
   ) async {
-    final bool newStatus = !user.isActive;
-    final String actionText = newStatus ? "Reactivate" : "Suspend";
+    final bool reactivating = !user.isActive;
 
-    final confirm = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AdminDialog(
-        title: "$actionText Citizen Account?",
-        icon: newStatus ? Icons.check_circle_outline : Icons.block_flipped,
-        tone: newStatus ? AdminTone.green : AdminTone.red,
-        maxWidth: 460,
-        actions: [
-          AdminButton(
-            label: "Cancel",
-            style: AdminButtonStyle.ghost,
-            onPressed: () => Navigator.pop(ctx, false),
-          ),
-          AdminButton(
-            label: actionText,
-            style: newStatus
-                ? AdminButtonStyle.primary
-                : AdminButtonStyle.danger,
-            onPressed: () => Navigator.pop(ctx, true),
-          ),
-        ],
-        child: Text(
-          newStatus
-              ? "Are you sure you want to reactivate ${user.displayName ?? user.email}'s account?"
-              : "Suspending ${user.displayName ?? user.email} will immediately prevent them from submitting emergency reports or signing into the civic app (curbing spam / prank calls).",
-          style: const TextStyle(
-            color: AdminColors.textSoft,
-            fontSize: 13.5,
-            height: 1.5,
+    if (reactivating) {
+      final confirm = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AdminDialog(
+          title: "Reactivate Citizen Account?",
+          icon: Icons.check_circle_outline,
+          tone: AdminTone.green,
+          maxWidth: 460,
+          actions: [
+            AdminButton(
+              label: "Cancel",
+              style: AdminButtonStyle.ghost,
+              onPressed: () => Navigator.pop(ctx, false),
+            ),
+            AdminButton(
+              label: "Reactivate",
+              style: AdminButtonStyle.primary,
+              onPressed: () => Navigator.pop(ctx, true),
+            ),
+          ],
+          child: Text(
+            "Reactivating ${user.displayName ?? user.email}'s account will restore their access to incident reporting and community features.",
+            style: const TextStyle(
+              color: AdminColors.textSoft,
+              fontSize: 13.5,
+              height: 1.5,
+            ),
           ),
         ),
-      ),
-    );
+      );
+      if (confirm != true) return;
 
-    if (confirm == true) {
       try {
-        await FirebaseFirestore.instance
-            .collection('users')
-            .doc(user.id)
-            .update({'isActive': newStatus});
+        await _restrictions.reactivateUser(uid: user.id);
 
         await sl<AuditLogRemoteDataSource>().recordLog(
           actionType: 'Citizen Moderation',
-          details: '${newStatus ? "Reactivated" : "Suspended"} citizen account for ${user.displayName ?? user.email} (UID: ${user.id})',
+          details:
+              'Reactivated citizen account for ${user.displayName ?? user.email} (UID: ${user.id})',
           targetId: user.id,
+        );
+
+        await NotificationService().sendNotification(
+          recipientId: user.id,
+          title: 'Account Reactivated',
+          message:
+              'Your Barangay Moonwalk ResQ account has been reactivated. You can now submit reports and access community features.',
+          type: 'restriction',
         );
 
         if (context.mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text("✓ Account successfully ${newStatus ? 'reactivated' : 'suspended'}."),
-              backgroundColor: newStatus
-                  ? AdminColors.success
-                  : AdminColors.amber,
+            const SnackBar(
+              content: Text("✓ Account successfully reactivated."),
+              backgroundColor: AdminColors.success,
               behavior: SnackBarBehavior.floating,
             ),
           );
@@ -1207,13 +1332,554 @@ class _UserManagementPageState extends State<UserManagementPage> {
         if (context.mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              content: Text("Failed to update status: $e"),
+              content: Text("Failed to reactivate account: $e"),
               backgroundColor: AdminColors.critical,
               behavior: SnackBarBehavior.floating,
             ),
           );
         }
       }
+      return;
+    }
+
+    // Restricting: require violation category, reason (min 10 chars), and optional duration.
+    final reasonController = TextEditingController();
+    var category = RestrictionAppealRepository.violationCategories.first;
+    int? durationDays; // null = Indefinite
+    String? errorText;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AdminDialog(
+          title: "Restrict Citizen Account",
+          subtitle: user.displayName ?? user.email,
+          icon: Icons.block_flipped,
+          tone: AdminTone.red,
+          maxWidth: 520,
+          actions: [
+            AdminButton(
+              label: "Cancel",
+              style: AdminButtonStyle.ghost,
+              onPressed: () => Navigator.pop(ctx, false),
+            ),
+            AdminButton(
+              label: "Restrict Account",
+              icon: Icons.gpp_bad_rounded,
+              style: AdminButtonStyle.danger,
+              onPressed: () {
+                if (reasonController.text.trim().length < 10) {
+                  setDialogState(() {
+                    errorText =
+                        "Please enter a reason (at least 10 characters). The resident will see this message.";
+                  });
+                  return;
+                }
+                Navigator.pop(ctx, true);
+              },
+            ),
+          ],
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text(
+                "The resident will immediately see a restricted account screen explaining why they were restricted, along with emergency hotlines and an appeal form.",
+                style: TextStyle(
+                  color: AdminColors.textSoft,
+                  fontSize: 12.5,
+                  height: 1.45,
+                ),
+              ),
+              const SizedBox(height: 14),
+              const AdminFieldLabel("VIOLATION CATEGORY"),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final cat
+                      in RestrictionAppealRepository.violationCategories)
+                    AdminChoiceChip(
+                      label: cat,
+                      selected: category == cat,
+                      onTap: () => setDialogState(() => category = cat),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              const AdminFieldLabel("REASON (SHOWN TO THE RESIDENT)"),
+              TextField(
+                controller: reasonController,
+                maxLines: 3,
+                maxLength: 500,
+                style: adminInputText,
+                decoration: adminInputDecoration(
+                  hint:
+                      "e.g. Multiple prank fire reports submitted between Dec 10 and Dec 12.",
+                ).copyWith(errorText: errorText),
+                onChanged: (_) {
+                  if (errorText != null) {
+                    setDialogState(() => errorText = null);
+                  }
+                },
+              ),
+              const SizedBox(height: 10),
+              const AdminFieldLabel("RESTRICTION DURATION"),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final (days, label) in const [
+                    (null, "Indefinite"),
+                    (7, "7 Days"),
+                    (30, "30 Days"),
+                  ])
+                    AdminChoiceChip(
+                      label: label,
+                      selected: durationDays == days,
+                      onTap: () => setDialogState(() => durationDays = days),
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    final reason = reasonController.text.trim();
+    reasonController.dispose();
+    if (confirmed != true) return;
+
+    try {
+      final admin = await resolveActingAdmin();
+      final adminLabel = '${admin.name} (${admin.email})';
+      final restrictedUntil = durationDays != null
+          ? DateTime.now().add(Duration(days: durationDays!))
+          : null;
+
+      await _restrictions.restrictUser(
+        uid: user.id,
+        category: category,
+        reason: reason,
+        adminLabel: adminLabel,
+        restrictedUntil: restrictedUntil,
+      );
+
+      final durationText = durationDays != null
+          ? 'until ${DateFormat('yyyy-MM-dd').format(restrictedUntil!)}'
+          : 'indefinitely';
+      await sl<AuditLogRemoteDataSource>().recordLog(
+        actionType: 'Citizen Moderation',
+        details:
+            'Restricted citizen account for ${user.displayName ?? user.email} [$category] $durationText — Reason: $reason (UID: ${user.id})',
+        targetId: user.id,
+      );
+
+      await NotificationService().sendNotification(
+        recipientId: user.id,
+        title: 'Account Restricted',
+        message: '[$category] $reason',
+        type: 'restriction',
+      );
+
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text("✓ Account restricted with reason recorded."),
+            backgroundColor: AdminColors.amber,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text("Failed to restrict account: $e"),
+            backgroundColor: AdminColors.critical,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    }
+  }
+
+  // ── Super admin: Restriction Appeals Queue ─────────────────────────────
+  void _showAppealsQueueDialog(BuildContext context) {
+    var filter = 'pending';
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AdminDialog(
+          title: "Restriction Appeals Queue",
+          subtitle: "Review appeals submitted by restricted residents",
+          icon: Icons.gavel_rounded,
+          tone: AdminTone.cyan,
+          maxWidth: 720,
+          onClose: () => Navigator.pop(ctx),
+          actions: [
+            AdminButton(
+              label: "Close",
+              style: AdminButtonStyle.ghost,
+              onPressed: () => Navigator.pop(ctx),
+            ),
+          ],
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              AdminSegmented<String>(
+                segments: const [
+                  ('pending', 'Pending Review'),
+                  ('all', 'All Appeals'),
+                ],
+                value: filter,
+                onChanged: (val) => setDialogState(() => filter = val),
+              ),
+              const SizedBox(height: 14),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 420),
+                child: StreamBuilder<List<RestrictionAppeal>>(
+                  stream: _restrictions.watchAll(),
+                  builder: (context, snapshot) {
+                    if (snapshot.hasError) {
+                      return Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Text(
+                          "Failed to load appeals: ${snapshot.error}",
+                          style: const TextStyle(color: AdminColors.dangerText),
+                        ),
+                      );
+                    }
+                    if (!snapshot.hasData) {
+                      return const Center(
+                        child: Padding(
+                          padding: EdgeInsets.all(24),
+                          child: CircularProgressIndicator(
+                            color: AdminColors.cyan,
+                          ),
+                        ),
+                      );
+                    }
+                    final items = snapshot.data!
+                        .where((a) => filter == 'all' || a.isPending)
+                        .toList();
+                    if (items.isEmpty) {
+                      return const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 28),
+                        child: AdminEmptyState(
+                          icon: Icons.gavel_outlined,
+                          title: "No restriction appeals in this view.",
+                        ),
+                      );
+                    }
+                    return ListView.separated(
+                      shrinkWrap: true,
+                      itemCount: items.length,
+                      separatorBuilder: (_, _) => const SizedBox(height: 10),
+                      itemBuilder: (_, index) {
+                        final appeal = items[index];
+                        final tone = appeal.isPending
+                            ? AdminTone.yellow
+                            : appeal.isApproved
+                                ? AdminTone.green
+                                : AdminTone.red;
+                        return AdminInset(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      appeal.userName ??
+                                          appeal.userEmail ??
+                                          appeal.uid,
+                                      style: const TextStyle(
+                                        color: AdminColors.textStrong,
+                                        fontSize: 13.5,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                  ),
+                                  AdminPill(
+                                    label: appeal.status.toUpperCase(),
+                                    tone: tone,
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                "${appeal.userEmail ?? ''} · ${appeal.restrictionCategory ?? 'Policy Violation'}",
+                                style: const TextStyle(
+                                  color: AdminColors.textHint,
+                                  fontSize: 11.5,
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              Text(
+                                appeal.message,
+                                maxLines: 3,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: AdminColors.textBody,
+                                  fontSize: 12.5,
+                                  height: 1.4,
+                                ),
+                              ),
+                              if (appeal.isPending) ...[
+                                const SizedBox(height: 10),
+                                Align(
+                                  alignment: Alignment.centerRight,
+                                  child: AdminButton(
+                                    label: "Review Appeal",
+                                    icon: Icons.rate_review_outlined,
+                                    height: 36,
+                                    onPressed: () {
+                                      Navigator.pop(ctx);
+                                      _reviewAppeal(context, null, appeal);
+                                    },
+                                  ),
+                                ),
+                              ] else if ((appeal.adminDecisionNotes ?? '')
+                                  .trim()
+                                  .isNotEmpty) ...[
+                                const SizedBox(height: 8),
+                                Text(
+                                  "Decision: ${appeal.adminDecisionNotes}",
+                                  style: const TextStyle(
+                                    color: AdminColors.textSoft,
+                                    fontSize: 11.5,
+                                    fontStyle: FontStyle.italic,
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        );
+                      },
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _reviewAppeal(
+    BuildContext context,
+    UserEntity? user,
+    RestrictionAppeal appeal,
+  ) async {
+    final notesController = TextEditingController();
+    String? errorText;
+    bool busy = false;
+
+    final decision = await showDialog<String>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) {
+          Future<void> submit(String outcome) async {
+            final notes = notesController.text.trim();
+            if (outcome == 'denied' && notes.isEmpty) {
+              setDialogState(() {
+                errorText =
+                    "Please enter decision notes explaining why the appeal was denied.";
+              });
+              return;
+            }
+            setDialogState(() {
+              busy = true;
+              errorText = null;
+            });
+            try {
+              final admin = await resolveActingAdmin();
+              final adminLabel = '${admin.name} (${admin.email})';
+              if (outcome == 'approved') {
+                await _restrictions.approveAppeal(
+                  uid: appeal.uid,
+                  adminLabel: adminLabel,
+                  notes: notes,
+                );
+                await sl<AuditLogRemoteDataSource>().recordLog(
+                  actionType: 'Citizen Moderation',
+                  details:
+                      'Approved restriction appeal and reactivated ${appeal.userName ?? appeal.userEmail ?? appeal.uid}${notes.isNotEmpty ? " — Notes: $notes" : ""} (UID: ${appeal.uid})',
+                  targetId: appeal.uid,
+                );
+                await NotificationService().sendNotification(
+                  recipientId: appeal.uid,
+                  title: 'Appeal Approved — Account Reactivated',
+                  message: notes.isNotEmpty
+                      ? notes
+                      : 'Your restriction appeal was approved. Your account is now active.',
+                  type: 'restriction',
+                );
+              } else {
+                await _restrictions.denyAppeal(
+                  uid: appeal.uid,
+                  adminLabel: adminLabel,
+                  notes: notes,
+                );
+                await sl<AuditLogRemoteDataSource>().recordLog(
+                  actionType: 'Citizen Moderation',
+                  details:
+                      'Denied restriction appeal for ${appeal.userName ?? appeal.userEmail ?? appeal.uid} — Notes: $notes (UID: ${appeal.uid})',
+                  targetId: appeal.uid,
+                );
+                await NotificationService().sendNotification(
+                  recipientId: appeal.uid,
+                  title: 'Appeal Denied',
+                  message: notes,
+                  type: 'restriction',
+                );
+              }
+              if (ctx.mounted) Navigator.pop(ctx, outcome);
+            } catch (e) {
+              setDialogState(() {
+                busy = false;
+                errorText = "Could not save decision: $e";
+              });
+            }
+          }
+
+          return AdminDialog(
+            title: "Review Restriction Appeal",
+            subtitle:
+                user?.displayName ?? appeal.userName ?? appeal.userEmail ?? appeal.uid,
+            icon: Icons.gavel_rounded,
+            tone: AdminTone.yellow,
+            maxWidth: 560,
+            actions: [
+              AdminButton(
+                label: "Close",
+                style: AdminButtonStyle.ghost,
+                onPressed: busy ? null : () => Navigator.pop(ctx),
+              ),
+              AdminButton(
+                label: "Deny Appeal",
+                style: AdminButtonStyle.danger,
+                busy: busy,
+                onPressed: busy ? null : () => submit('denied'),
+              ),
+              AdminButton(
+                label: "Approve & Reactivate",
+                icon: Icons.check_rounded,
+                busy: busy,
+                onPressed: busy ? null : () => submit('approved'),
+              ),
+            ],
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                AdminInset(
+                  tone: AdminTone.red,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        "ORIGINAL RESTRICTION",
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 0.7,
+                          color: AdminColors.dangerText,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        appeal.restrictionCategory ??
+                            user?.restrictionCategory ??
+                            "Policy Violation",
+                        style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w800,
+                          color: AdminColors.textStrong,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        (appeal.restrictionReason ?? user?.restrictionReason ?? "—"),
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          color: AdminColors.textSoft,
+                          height: 1.4,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+                AdminInset(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        "RESIDENT'S APPEAL",
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 0.7,
+                          color: AdminColors.cyanSoft,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        appeal.message,
+                        style: const TextStyle(
+                          fontSize: 13,
+                          color: AdminColors.textStrong,
+                          height: 1.45,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 14),
+                const AdminFieldLabel(
+                  "ADMIN DECISION NOTES (REQUIRED TO DENY, SHOWN TO RESIDENT)",
+                ),
+                TextField(
+                  controller: notesController,
+                  maxLines: 3,
+                  maxLength: 500,
+                  style: adminInputText,
+                  decoration: adminInputDecoration(
+                    hint: "Explain your decision to the resident...",
+                  ).copyWith(errorText: errorText),
+                  onChanged: (_) {
+                    if (errorText != null) {
+                      setDialogState(() => errorText = null);
+                    }
+                  },
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+    notesController.dispose();
+
+    if (decision != null && context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            decision == 'approved'
+                ? "✓ Appeal approved and account reactivated."
+                : "Appeal denied with notes sent to resident.",
+          ),
+          backgroundColor: decision == 'approved'
+              ? AdminColors.success
+              : AdminColors.amber,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
     }
   }
 
@@ -1398,6 +2064,95 @@ class _UserManagementPageState extends State<UserManagementPage> {
           behavior: SnackBarBehavior.floating,
         ),
       );
+    }
+  }
+
+  // ── Super admin: change responder department ────────────────────────────
+  Future<void> _showChangeDepartmentDialog(
+    BuildContext context,
+    UserEntity user,
+  ) async {
+    var selectedDept = Department.fromId(user.department) ?? Department.tanod;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AdminDialog(
+          title: "Change Responder Department",
+          subtitle: user.displayName ?? user.email,
+          icon: Icons.swap_horiz_rounded,
+          tone: AdminTone.orange,
+          maxWidth: 460,
+          actions: [
+            AdminButton(
+              label: "Cancel",
+              style: AdminButtonStyle.ghost,
+              onPressed: () => Navigator.pop(ctx, false),
+            ),
+            AdminButton(
+              label: "Save Department",
+              icon: Icons.check_rounded,
+              onPressed: () => Navigator.pop(ctx, true),
+            ),
+          ],
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const AdminFieldLabel("ASSIGN DEPARTMENT"),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final dept in Department.values)
+                    AdminChoiceChip(
+                      label: dept.label,
+                      selected: selectedDept == dept,
+                      onTap: () => setDialogState(() => selectedDept = dept),
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (confirmed != true) return;
+    if (selectedDept.id == user.department) return;
+
+    try {
+      await FirebaseFirestore.instance
+          .collection('users')
+          .doc(user.id)
+          .update({'department': selectedDept.id});
+
+      await sl<AuditLogRemoteDataSource>().recordLog(
+        actionType: 'Admin Accounts',
+        details:
+            'Changed responder department for ${user.displayName ?? user.email} to ${selectedDept.label} (UID: ${user.id})',
+        targetId: user.id,
+      );
+
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              "✓ Updated department for ${user.displayName ?? user.email} to ${selectedDept.label}.",
+            ),
+            backgroundColor: AdminColors.success,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text("Failed to update department: $e"),
+            backgroundColor: AdminColors.critical,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
     }
   }
 

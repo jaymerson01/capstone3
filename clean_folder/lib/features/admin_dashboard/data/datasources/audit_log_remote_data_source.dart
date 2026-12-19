@@ -47,7 +47,17 @@ Future<({String name, String email})> resolveActingAdmin({
 }
 
 abstract class AuditLogRemoteDataSource {
-  Stream<List<AuditLogEntity>> streamAuditLogs();
+  Stream<List<AuditLogEntity>> streamAuditLogs({
+    DateTime? startDate,
+    DateTime? endDate,
+    bool descending = true,
+    int? limit = 200,
+  });
+  Future<List<AuditLogEntity>> fetchAuditLogsInRange({
+    DateTime? startDate,
+    DateTime? endDate,
+    bool descending = true,
+  });
   Future<void> recordLog({
     required String actionType,
     required String details,
@@ -66,16 +76,62 @@ class AuditLogRemoteDataSourceImpl implements AuditLogRemoteDataSource {
     required this.auth,
   });
 
+  Query<Map<String, dynamic>> _buildQuery({
+    DateTime? startDate,
+    DateTime? endDate,
+    bool descending = true,
+    int? limit,
+  }) {
+    Query<Map<String, dynamic>> query = firestore.collection('audit_logs');
+    if (startDate != null) {
+      query = query.where(
+        'timestamp',
+        isGreaterThanOrEqualTo: Timestamp.fromDate(startDate),
+      );
+    }
+    if (endDate != null) {
+      query = query.where(
+        'timestamp',
+        isLessThanOrEqualTo: Timestamp.fromDate(endDate),
+      );
+    }
+    query = query.orderBy('timestamp', descending: descending);
+    if (limit != null) {
+      query = query.limit(limit);
+    }
+    return query;
+  }
+
   @override
-  Stream<List<AuditLogEntity>> streamAuditLogs() {
-    return firestore
-        .collection('audit_logs')
-        .orderBy('timestamp', descending: true)
-        .limit(100)
-        .snapshots()
-        .map((snapshot) {
+  Stream<List<AuditLogEntity>> streamAuditLogs({
+    DateTime? startDate,
+    DateTime? endDate,
+    bool descending = true,
+    int? limit = 200,
+  }) {
+    return _buildQuery(
+      startDate: startDate,
+      endDate: endDate,
+      descending: descending,
+      limit: limit,
+    ).snapshots().map((snapshot) {
       return snapshot.docs.map((doc) => AuditLogModel.fromFirestore(doc)).toList();
     });
+  }
+
+  @override
+  Future<List<AuditLogEntity>> fetchAuditLogsInRange({
+    DateTime? startDate,
+    DateTime? endDate,
+    bool descending = true,
+  }) async {
+    final snapshot = await _buildQuery(
+      startDate: startDate,
+      endDate: endDate,
+      descending: descending,
+      limit: null,
+    ).get();
+    return snapshot.docs.map((doc) => AuditLogModel.fromFirestore(doc)).toList();
   }
 
   @override

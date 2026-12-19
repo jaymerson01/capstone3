@@ -99,15 +99,27 @@ void main() {
       const AdminUserChip(displayName: 'Admin', initial: 'A', compact: false),
     );
     expect(find.text('Admin'), findsOneWidget);
-    expect(find.text('Municipal Dispatcher'), findsOneWidget);
+    expect(find.text('Dispatch Admin'), findsOneWidget);
     expect(find.text('A'), findsOneWidget);
+
+    await pumpPart(
+      tester,
+      const AdminUserChip(
+        displayName: 'Chief',
+        initial: 'C',
+        compact: false,
+        roleLabel: 'Super Admin',
+      ),
+    );
+    expect(find.text('Chief'), findsOneWidget);
+    expect(find.text('Super Admin'), findsOneWidget);
 
     await pumpPart(
       tester,
       const AdminUserChip(displayName: 'Admin', initial: 'A', compact: true),
     );
     expect(find.text('Admin'), findsNothing);
-    expect(find.text('Municipal Dispatcher'), findsNothing);
+    expect(find.text('Dispatch Admin'), findsNothing);
     expect(find.text('A'), findsOneWidget);
   });
 }

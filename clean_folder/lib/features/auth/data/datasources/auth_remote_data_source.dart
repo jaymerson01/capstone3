@@ -76,9 +76,12 @@ class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
     return model;
   }
 
-  /// Signs the user out and throws if an admin has suspended this account.
+  /// Signs inactive non-resident accounts (admins/responders) out and throws.
+  /// Restricted residents stay signed in so the app can display their
+  /// restriction reason and allow them to submit an appeal (Firestore rules
+  /// still block writes via `isActiveUser()`).
   Future<void> _ensureAccountActive(UserModel user) async {
-    if (user.isActive) return;
+    if (user.isActive || user.isResident) return;
     await signOut();
     throw FirebaseAuthException(
       code: 'user-disabled',
@@ -278,9 +281,11 @@ class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
       );
     }
 
-    // Suspended while signed in: end the session on next app start.
+    // Suspended non-resident accounts end their session on next app start.
+    // Restricted residents remain signed in to view the restriction reason
+    // and submit an appeal on RestrictedAccountScreen.
     final current = onlineUser;
-    if (!current.isActive) {
+    if (!current.isActive && !current.isResident) {
       await signOut();
       return null;
     }

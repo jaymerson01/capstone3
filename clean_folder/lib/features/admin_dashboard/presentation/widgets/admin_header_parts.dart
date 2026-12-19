@@ -281,6 +281,7 @@ class AdminUserChip extends StatelessWidget {
     required this.initial,
     this.photoUrl,
     required this.compact,
+    this.roleLabel = "Dispatch Admin",
   });
 
   final String displayName;
@@ -289,6 +290,7 @@ class AdminUserChip extends StatelessWidget {
 
   /// Picture only, for phone widths.
   final bool compact;
+  final String roleLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -325,9 +327,9 @@ class AdminUserChip extends StatelessWidget {
                     ),
                   ),
                 ),
-                const Text(
-                  "Municipal Dispatcher",
-                  style: TextStyle(
+                Text(
+                  roleLabel,
+                  style: const TextStyle(
                     fontSize: 11,
                     color: AdminColors.textLight,
                     fontWeight: FontWeight.w600,

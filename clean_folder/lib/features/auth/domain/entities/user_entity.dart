@@ -26,6 +26,13 @@ class UserEntity {
   /// A responder's department id (see Department), set by a super admin.
   final String? department;
 
+  /// Restriction metadata written only by a Super Admin when suspending an account.
+  final String? restrictionCategory;
+  final String? restrictionReason;
+  final DateTime? restrictedAt;
+  final String? restrictedBy;
+  final DateTime? restrictedUntil;
+
   const UserEntity({
     required this.id,
     required this.email,
@@ -44,11 +51,17 @@ class UserEntity {
     this.mfaEnabled = false,
     this.acceptedTermsVersion,
     this.department,
+    this.restrictionCategory,
+    this.restrictionReason,
+    this.restrictedAt,
+    this.restrictedBy,
+    this.restrictedUntil,
   });
 
   bool get isAdmin => role == 'admin';
   bool get isResident => role == 'resident';
   bool get isResponder => role == 'responder';
+  bool get isRestricted => !isActive;
   String? get fullName => displayName;
 
   UserEntity copyWith({
@@ -69,6 +82,11 @@ class UserEntity {
     bool? mfaEnabled,
     String? acceptedTermsVersion,
     String? department,
+    String? restrictionCategory,
+    String? restrictionReason,
+    DateTime? restrictedAt,
+    String? restrictedBy,
+    DateTime? restrictedUntil,
   }) {
     return UserEntity(
       id: id ?? this.id,
@@ -89,6 +107,11 @@ class UserEntity {
       mfaEnabled: mfaEnabled ?? this.mfaEnabled,
       acceptedTermsVersion: acceptedTermsVersion ?? this.acceptedTermsVersion,
       department: department ?? this.department,
+      restrictionCategory: restrictionCategory ?? this.restrictionCategory,
+      restrictionReason: restrictionReason ?? this.restrictionReason,
+      restrictedAt: restrictedAt ?? this.restrictedAt,
+      restrictedBy: restrictedBy ?? this.restrictedBy,
+      restrictedUntil: restrictedUntil ?? this.restrictedUntil,
     );
   }
 }
