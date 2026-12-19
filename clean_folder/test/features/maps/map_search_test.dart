@@ -63,16 +63,16 @@ void main() {
 
     testWidgets("shows Moonwalk's areas as you type, without going online", (tester) async {
       await pumpBar(tester);
-      await tester.enterText(find.byKey(const Key('map-search')), 'san');
+      await tester.enterText(find.byKey(const Key('map-search')), 'cristina');
       await tester.pump();
 
-      expect(find.textContaining('San Jose'), findsWidgets);
-      expect(find.textContaining('San Agustin'), findsWidgets);
+      expect(find.textContaining('Cristina Village'), findsWidgets);
+      expect(find.textContaining('Cristina Village 2'), findsWidgets);
       expect(searched, isEmpty);
 
-      await tester.tap(find.text('San Jose (Area 1), Barangay Moonwalk, Parañaque City'));
+      await tester.tap(find.text('Cristina Village, Barangay Moonwalk, Parañaque City'));
       await tester.pump();
-      expect(chosen.single.sector, 'Area 1 - San Jose');
+      expect(chosen.single.sector, 'Cristina Village');
     });
 
     testWidgets('searches streets and places when asked, and picks one', (tester) async {
@@ -80,7 +80,7 @@ void main() {
         latitude: 14.4851,
         longitude: 121.0116,
         address: 'Moonwalk Elementary School, Parañaque City',
-        sector: 'Area 5 - Moonwalk Proper',
+        sector: 'Moonwalk Village Phase 1',
       );
       await pumpBar(tester, online: [school]);
       await tester.enterText(find.byKey(const Key('map-search')), 'elementary');

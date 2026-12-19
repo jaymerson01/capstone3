@@ -240,6 +240,10 @@ class AppLocalizationsFil extends AppLocalizations {
       'Ilagay ang pangalan ng taong iniuulat mo.';
 
   @override
+  String get reportVictimPhoneInvalid =>
+      'Maglagay ng wastong 11-digit na mobile number sa Pilipinas (hal. 0917-123-4567).';
+
+  @override
   String get reportCategoryRequired =>
       'Pumili muna ng kategorya ng insidente bago magsumite.';
 
@@ -415,8 +419,7 @@ class AppLocalizationsFil extends AppLocalizations {
       'Contact Number ng Apektadong Tao (Opsyonal)';
 
   @override
-  String get reportVictimPhoneHint =>
-      'Hal. 0917 123 4567 (para ma-verify ng responder)';
+  String get reportVictimPhoneHint => 'Hal. 0917-123-4567';
 
   @override
   String get reportComplainantLabel => 'Pagkakakilanlan ng Nagrereklamo';

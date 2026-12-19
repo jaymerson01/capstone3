@@ -5,6 +5,7 @@ import 'package:community_safety_app/features/incident/presentation/bloc/inciden
 import 'package:community_safety_app/features/incident/presentation/bloc/incident_state.dart';
 import 'package:community_safety_app/features/incident/domain/entities/incident_entity.dart';
 import 'package:community_safety_app/features/incident/data/models/incident_model.dart';
+import 'package:community_safety_app/core/config/app_config.dart';
 import 'package:community_safety_app/core/utils/incident_triage_helper.dart';
 import 'package:community_safety_app/core/utils/barangay_sector_helper.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -840,7 +841,8 @@ class _IncidentReportsPageState extends State<IncidentReportsPage> {
                                         : (eta.isNotEmpty ? eta : null)),
                           ),
                         );
-                    if (departments.isNotEmpty &&
+                    if (AppConfig.enableResponderPortal &&
+                        departments.isNotEmpty &&
                         (departments.length != originalDepartments.length ||
                             !departments.containsAll(originalDepartments))) {
                       sl<IncidentRepository>()
@@ -850,7 +852,8 @@ class _IncidentReportsPageState extends State<IncidentReportsPage> {
                           ])
                           .catchError((Object e) => debugPrint('[Dispatch] Saving departments failed: $e'));
                     }
-                    if (responderId != report.assignedResponderId) {
+                    if (AppConfig.enableResponderPortal &&
+                        responderId != report.assignedResponderId) {
                       sl<IncidentRepository>()
                           .assignResponder(report.id, responderId: responderId, responderName: responderName)
                           .catchError((Object e) => debugPrint('[Dispatch] Assigning the responder failed: $e'));
@@ -949,6 +952,7 @@ class _IncidentReportsPageState extends State<IncidentReportsPage> {
                           "Log responder dispatch units, field actions, or resident advisory...",
                     ),
                   ),
+                  if (AppConfig.enableResponderPortal) ...[
                   const SizedBox(height: 18),
                   const AdminFieldLabel("DEPARTMENTS"),
                   Wrap(
@@ -1011,6 +1015,7 @@ class _IncidentReportsPageState extends State<IncidentReportsPage> {
                       );
                     },
                   ),
+                  ],
                 ],
               ),
             );
@@ -1904,23 +1909,25 @@ class _IncidentReportsPageState extends State<IncidentReportsPage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
-                      children: [
-                        for (final d in report.departments)
-                          AdminPill(label: d.label, tone: AdminTone.blue, icon: d.icon),
-                      ],
-                    ),
-                    const SizedBox(height: 6),
-                    AdminDetailRow(label: "Responder", value: report.assignedResponderName ?? "Not assigned yet"),
-                    if (report.responderStatus != null && !report.isSolved)
-                      AdminDetailRow(
-                        label: "Progress",
-                        value: report.responderStatus == 'on_the_way' ? "On the way" : "On the scene",
+                    if (AppConfig.enableResponderPortal) ...[
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: [
+                          for (final d in report.departments)
+                            AdminPill(label: d.label, tone: AdminTone.blue, icon: d.icon),
+                        ],
                       ),
-                    if ((report.responderNotes ?? '').isNotEmpty)
-                      AdminDetailRow(label: "Responder notes", value: report.responderNotes!),
+                      const SizedBox(height: 6),
+                      AdminDetailRow(label: "Responder", value: report.assignedResponderName ?? "Not assigned yet"),
+                      if (report.responderStatus != null && !report.isSolved)
+                        AdminDetailRow(
+                          label: "Progress",
+                          value: report.responderStatus == 'on_the_way' ? "On the way" : "On the scene",
+                        ),
+                      if ((report.responderNotes ?? '').isNotEmpty)
+                        AdminDetailRow(label: "Responder notes", value: report.responderNotes!),
+                    ],
                       if (report.timeToRespond != null)
                         AdminDetailRow(
                           label: "Time to respond",
@@ -1931,7 +1938,8 @@ class _IncidentReportsPageState extends State<IncidentReportsPage> {
                           label: "Time to resolve",
                           value: IncidentEntity.formatDuration(report.timeToResolve!),
                         ),
-                    if ((report.responderPhotoUrl ?? '').startsWith('http')) ...[
+                    if (AppConfig.enableResponderPortal &&
+                        (report.responderPhotoUrl ?? '').startsWith('http')) ...[
                       const SizedBox(height: 8),
                       ClipRRect(
                         borderRadius: BorderRadius.circular(10),

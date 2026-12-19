@@ -257,6 +257,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'Please enter the name of the person you are reporting for.';
 
   @override
+  String get reportVictimPhoneInvalid =>
+      'Please enter a valid 11-digit Philippine mobile number (e.g. 0917-123-4567).';
+
+  @override
   String get reportCategoryRequired =>
       'Please select an incident category before submitting.';
 
@@ -436,8 +440,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'Affected Person\'s Contact Number (Optional)';
 
   @override
-  String get reportVictimPhoneHint =>
-      'E.g. 0917 123 4567 (for responder verification)';
+  String get reportVictimPhoneHint => 'E.g. 0917-123-4567';
 
   @override
   String get reportComplainantLabel => 'Complainant Identity';

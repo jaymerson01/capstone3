@@ -7,6 +7,7 @@ import 'package:community_safety_app/features/admin_dashboard/presentation/widge
 import 'package:community_safety_app/features/notifications/data/datasources/notification_service.dart';
 import 'package:community_safety_app/features/notifications/data/models/notification_model.dart';
 import 'package:community_safety_app/core/services/injection_container.dart';
+import 'package:community_safety_app/core/utils/barangay_sector_helper.dart';
 import 'package:community_safety_app/features/admin_dashboard/data/datasources/audit_log_remote_data_source.dart';
 import 'package:community_safety_app/core/services/station_audio_service.dart';
 
@@ -405,14 +406,12 @@ class AdminHeader extends StatelessWidget {
     "General Notice",
   ];
 
-  // Stored sector value → the shorter name shown in the picker.
-  static const Map<String, String> _targetSectors = {
-    "All Barangay Moonwalk": "All Moonwalk",
-    "Area 1 - San Jose": "Area 1",
-    "Area 2 - Airborne": "Area 2",
-    "Area 3 - Multinational": "Area 3",
-    "Area 4 - San Agustin": "Area 4",
-    "Area 5 - Moonwalk Proper": "Area 5",
+  // Stored sector value → the label shown in the picker, synced from the
+  // single source of truth in BarangaySectorHelper.
+  static final Map<String, String> _targetSectors = {
+    "All Barangay Moonwalk": "All Barangay Moonwalk",
+    for (final sector in BarangaySectorHelper.recognizedSectors)
+      if (sector != 'Other (Barangay Moonwalk)') sector: sector,
   };
 
   void _showBroadcastModal(BuildContext context, {int initialTab = 0}) {

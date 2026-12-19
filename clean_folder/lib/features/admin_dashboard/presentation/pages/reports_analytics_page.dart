@@ -7,6 +7,7 @@ import 'package:printing/printing.dart';
 import 'package:community_safety_app/features/incident/domain/entities/incident_entity.dart';
 import 'package:community_safety_app/features/incident/presentation/bloc/incident_bloc.dart';
 import 'package:community_safety_app/features/incident/presentation/bloc/incident_state.dart';
+import 'package:community_safety_app/core/config/app_config.dart';
 import 'package:community_safety_app/core/services/injection_container.dart';
 import 'package:community_safety_app/core/utils/barangay_sector_helper.dart';
 import 'package:community_safety_app/features/admin_dashboard/data/datasources/audit_log_remote_data_source.dart';
@@ -184,6 +185,9 @@ class _ReportsAnalyticsPageState extends State<ReportsAnalyticsPage> {
               LayoutBuilder(
                 builder: (context, constraints) {
                   final Widget areaCard = _buildAreaBreakdownCard(filteredIncidents);
+                  if (!AppConfig.enableResponderPortal) {
+                    return areaCard;
+                  }
                   final Widget departmentCard = _buildDepartmentCard(filteredIncidents);
                   if (constraints.maxWidth < 1100) {
                     return Column(

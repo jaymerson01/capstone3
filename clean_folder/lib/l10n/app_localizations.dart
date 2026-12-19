@@ -494,6 +494,12 @@ abstract class AppLocalizations {
   /// **'Please enter the name of the person you are reporting for.'**
   String get reportVictimNameRequired;
 
+  /// Validation: invalid mobile number format when reporting for someone.
+  ///
+  /// In en, this message translates to:
+  /// **'Please enter a valid 11-digit Philippine mobile number (e.g. 0917-123-4567).'**
+  String get reportVictimPhoneInvalid;
+
   /// Validation: no category.
   ///
   /// In en, this message translates to:
@@ -785,7 +791,7 @@ abstract class AppLocalizations {
   /// Field hint.
   ///
   /// In en, this message translates to:
-  /// **'E.g. 0917 123 4567 (for responder verification)'**
+  /// **'E.g. 0917-123-4567'**
   String get reportVictimPhoneHint;
 
   /// Label above the identity dropdown.

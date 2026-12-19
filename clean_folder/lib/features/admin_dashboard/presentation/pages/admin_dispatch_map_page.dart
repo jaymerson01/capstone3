@@ -5,6 +5,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:community_safety_app/core/config/app_config.dart';
 import 'package:community_safety_app/core/utils/barangay_sector_helper.dart';
 import 'package:community_safety_app/core/services/injection_container.dart';
 import 'package:community_safety_app/features/incident/domain/entities/incident_entity.dart';
@@ -81,6 +82,7 @@ class _AdminDispatchMapPageState extends State<AdminDispatchMapPage> {
   @override
   void initState() {
     super.initState();
+    if (!AppConfig.enableResponderPortal) return;
     _trackingSubscription = FirebaseFirestore.instance.collectionGroup('tracking').snapshots().listen(
       (snapshot) {
         if (!mounted) return;
@@ -471,16 +473,17 @@ class _AdminDispatchMapPageState extends State<AdminDispatchMapPage> {
                                   style: AdminDispatchMapPage.darkMapStyle,
                                   markers: {
                                     ...markers,
-                                    for (final entry in _responders.entries)
-                                      Marker(
-                                        markerId: MarkerId('responder_${entry.key}'),
-                                        position: entry.value.at,
-                                        zIndexInt: 2,
-                                        icon: BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueAzure),
-                                        infoWindow: InfoWindow(
-                                          title: '${entry.value.name ?? 'Responder'} · on the way',
+                                    if (AppConfig.enableResponderPortal)
+                                      for (final entry in _responders.entries)
+                                        Marker(
+                                          markerId: MarkerId('responder_${entry.key}'),
+                                          position: entry.value.at,
+                                          zIndexInt: 2,
+                                          icon: BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueAzure),
+                                          infoWindow: InfoWindow(
+                                            title: '${entry.value.name ?? 'Responder'} · on the way',
+                                          ),
                                         ),
-                                      ),
                                   },
                                   circles: circles,
                                   onMapCreated: (controller) {

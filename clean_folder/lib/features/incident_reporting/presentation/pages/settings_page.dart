@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:local_auth/local_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -27,7 +28,9 @@ import 'package:community_safety_app/features/auth/presentation/bloc/auth_bloc.d
 import 'package:community_safety_app/features/auth/presentation/bloc/auth_event.dart';
 import 'package:community_safety_app/features/auth/presentation/bloc/auth_state.dart';
 import 'package:community_safety_app/features/incident_reporting/presentation/pages/emergency_hotlines_page.dart';
+import 'package:community_safety_app/core/utils/barangay_sector_helper.dart';
 import 'package:community_safety_app/core/utils/localized_labels.dart';
+import 'package:community_safety_app/core/utils/ph_phone_formatter.dart';
 import 'package:community_safety_app/core/theme/app_theme.dart';
 import 'package:community_safety_app/features/auth/presentation/pages/terms_page.dart';
 import 'package:community_safety_app/features/verification/presentation/verification_page.dart';
@@ -1362,18 +1365,11 @@ class _EditProfilePageState extends State<EditProfilePage> {
   late TextEditingController _emergencyContactNumberController;
   late TextEditingController _savedAddressController;
 
-  String _selectedBarangay = 'Area 1 - San Jose';
+  String _selectedBarangay = BarangaySectorHelper.recognizedSectors.first;
   File? _selectedAvatarFile;
   bool _isSaving = false;
 
-  final List<String> _barangayList = [
-    'Area 1 - San Jose',
-    'Area 2 - Santo Nino',
-    'Area 3 - Santa Cruz',
-    'Area 4 - Moonwalk Core',
-    'Area 5 - Phase 1 & 2',
-    'Area 6 - Multinational Village',
-  ];
+  static const List<String> _barangayList = BarangaySectorHelper.recognizedSectors;
 
   @override
   void initState() {
@@ -1388,21 +1384,27 @@ class _EditProfilePageState extends State<EditProfilePage> {
       text: user?.email ?? '',
     );
     _phoneController = TextEditingController(
-      text: user?.phoneNumber ?? '',
+      text: PhPhoneValidator.formatIfMobile(user?.phoneNumber),
     );
     _emergencyContactNameController = TextEditingController(
       text: user?.emergencyContactName ?? '',
     );
     _emergencyContactNumberController = TextEditingController(
-      text: user?.emergencyContactNumber ?? '',
+      text: PhPhoneValidator.formatIfMobile(user?.emergencyContactNumber),
     );
     _savedAddressController = TextEditingController(
       text: user?.address ?? '',
     );
 
-    if (user?.barangayArea != null &&
-        _barangayList.contains(user!.barangayArea)) {
-      _selectedBarangay = user.barangayArea!;
+    if (user?.barangayArea != null && user!.barangayArea!.trim().isNotEmpty) {
+      if (_barangayList.contains(user.barangayArea)) {
+        _selectedBarangay = user.barangayArea!;
+      } else {
+        final normalized = BarangaySectorHelper.normalizeSector(user.barangayArea);
+        if (_barangayList.contains(normalized)) {
+          _selectedBarangay = normalized;
+        }
+      }
     }
   }
 
@@ -1661,9 +1663,13 @@ class _EditProfilePageState extends State<EditProfilePage> {
                       label: AppLocalizations.of(context).profilePhoneLabel,
                       icon: Icons.phone_android_rounded,
                       keyboardType: TextInputType.phone,
-                      validator: (val) => val == null || val.trim().length < 7
-                          ? AppLocalizations.of(context).profilePhoneInvalid
-                          : null,
+                      maxLength: 13,
+                      inputFormatters: [PhMobileInputFormatter()],
+                      validator: (val) => PhPhoneValidator.validateRequired(
+                        val,
+                        emptyMessage: AppLocalizations.of(context).profilePhoneInvalid,
+                        invalidMessage: AppLocalizations.of(context).reportVictimPhoneInvalid,
+                      ),
                     ),
                   ],
                 ),
@@ -1739,9 +1745,13 @@ class _EditProfilePageState extends State<EditProfilePage> {
                       label: AppLocalizations.of(context).profileContactNumber,
                       icon: Icons.phone_in_talk_outlined,
                       keyboardType: TextInputType.phone,
-                      validator: (val) => val == null || val.trim().length < 7
-                          ? AppLocalizations.of(context).profileContactNumberInvalid
-                          : null,
+                      maxLength: 13,
+                      inputFormatters: [PhMobileInputFormatter()],
+                      validator: (val) => PhPhoneValidator.validateRequired(
+                        val,
+                        emptyMessage: AppLocalizations.of(context).profileContactNumberInvalid,
+                        invalidMessage: AppLocalizations.of(context).reportVictimPhoneInvalid,
+                      ),
                     ),
                   ],
                 ),
@@ -1782,14 +1792,20 @@ class _EditProfilePageState extends State<EditProfilePage> {
     required String label,
     required IconData icon,
     TextInputType keyboardType = TextInputType.text,
+    int? maxLength,
+    List<TextInputFormatter>? inputFormatters,
     required String? Function(String?)? validator,
   }) {
     return TextFormField(
       controller: controller,
       keyboardType: keyboardType,
+      maxLength: maxLength,
+      inputFormatters: inputFormatters,
       validator: validator,
       style: TextStyle(color: AppColors.textDark, fontSize: 14),
-      decoration: _insetDecoration(label: label, icon: icon),
+      decoration: _insetDecoration(label: label, icon: icon).copyWith(
+        counterText: maxLength != null ? '' : null,
+      ),
     );
   }
 }

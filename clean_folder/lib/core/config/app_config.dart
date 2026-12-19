@@ -11,4 +11,13 @@ class AppConfig {
   /// in the Cloudinary console, so these values are safe to ship.
   static const String cloudinaryCloudName = 'g45cmboy';
   static const String cloudinaryUploadPreset = 'crkjnmhd';
+
+  /// Build-time flag controlling whether the Responder Portal and related
+  /// dispatch/department UI are enabled across Admin and Resident apps.
+  ///
+  /// - Full version (default): `--dart-define=ENABLE_RESPONDER=true`
+  /// - Core Capstone version (Admin + Resident only):
+  ///   `--dart-define=ENABLE_RESPONDER=false`
+  static const bool enableResponderPortal =
+      bool.fromEnvironment('ENABLE_RESPONDER', defaultValue: true);
 }

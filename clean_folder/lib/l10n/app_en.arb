@@ -324,6 +324,10 @@
   "@reportVictimNameRequired": {
     "description": "Validation: name missing when reporting for someone."
   },
+  "reportVictimPhoneInvalid": "Please enter a valid 11-digit Philippine mobile number (e.g. 0917-123-4567).",
+  "@reportVictimPhoneInvalid": {
+    "description": "Validation: invalid mobile number format when reporting for someone."
+  },
   "reportCategoryRequired": "Please select an incident category before submitting.",
   "@reportCategoryRequired": {
     "description": "Validation: no category."
@@ -559,7 +563,7 @@
   "@reportVictimPhoneLabel": {
     "description": "Field label."
   },
-  "reportVictimPhoneHint": "E.g. 0917 123 4567 (for responder verification)",
+  "reportVictimPhoneHint": "E.g. 0917-123-4567",
   "@reportVictimPhoneHint": {
     "description": "Field hint."
   },

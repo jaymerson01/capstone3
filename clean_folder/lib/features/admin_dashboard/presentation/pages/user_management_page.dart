@@ -12,6 +12,7 @@ import 'package:community_safety_app/features/auth/presentation/bloc/auth_bloc.d
 import 'package:community_safety_app/features/auth/presentation/bloc/auth_state.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:community_safety_app/core/config/app_config.dart';
 import 'package:community_safety_app/core/theme/admin_colors.dart';
 import 'package:community_safety_app/features/admin_dashboard/presentation/widgets/admin_header_parts.dart';
 import 'package:community_safety_app/features/admin_dashboard/presentation/widgets/admin_ui.dart';
@@ -133,7 +134,8 @@ class _UserManagementPageState extends State<UserManagementPage> {
                               ("All", "All Roles"),
                               ("resident", "Residents Only"),
                               ("admin", "Admins Only"),
-                              ("responder", "Responders Only"),
+                              if (AppConfig.enableResponderPortal)
+                                ("responder", "Responders Only"),
                             ],
                             onChanged: (val) =>
                                 setState(() => _roleFilter = val),
@@ -1561,11 +1563,12 @@ class _AddAdminDialogState extends State<_AddAdminDialog> {
               runSpacing: 6,
               children: [
                 AdminChoiceChip(label: "Admin", selected: _role == 'admin', onTap: () => setState(() => _role = 'admin')),
-                AdminChoiceChip(
-                  label: "Responder",
-                  selected: _role == 'responder',
-                  onTap: () => setState(() => _role = 'responder'),
-                ),
+                if (AppConfig.enableResponderPortal)
+                  AdminChoiceChip(
+                    label: "Responder",
+                    selected: _role == 'responder',
+                    onTap: () => setState(() => _role = 'responder'),
+                  ),
               ],
             ),
             if (_role == 'responder') ...[

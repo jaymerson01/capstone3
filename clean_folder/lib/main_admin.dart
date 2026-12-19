@@ -15,6 +15,7 @@ import 'package:community_safety_app/features/incident/data/models/incident_mode
 import 'package:community_safety_app/features/admin_dashboard/presentation/pages/admin_login_page.dart';
 import 'package:community_safety_app/features/admin_dashboard/presentation/pages/admin_panel_shell.dart';
 import 'package:community_safety_app/features/admin_dashboard/presentation/pages/admin_mfa_gate.dart';
+import 'package:community_safety_app/features/admin_dashboard/presentation/widgets/admin_desktop_gate.dart';
 import 'package:community_safety_app/core/services/sync_service.dart';
 import 'package:community_safety_app/l10n/app_localizations.dart';
 
@@ -60,10 +61,12 @@ class ResQAdminApp extends StatelessWidget {
         supportedLocales: AppLocalizations.supportedLocales,
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         theme: AppTheme.admin(),
-        home: const AdminAuthWrapper(),
+        home: const AdminDesktopGate(child: AdminAuthWrapper()),
         routes: {
-          '/admin/login': (context) => const AdminLoginPage(),
-          '/admin/dashboard': (context) => const AdminMfaGate(child: AdminPanelShell()),
+          '/admin/login': (context) => const AdminDesktopGate(child: AdminLoginPage()),
+          '/admin/dashboard': (context) => const AdminDesktopGate(
+            child: AdminMfaGate(child: AdminPanelShell()),
+          ),
         },
       ),
     );

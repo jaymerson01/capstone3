@@ -13,6 +13,12 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      enable_responder:
+        description: 'Include Responder Portal (false = Core Capstone Admin + Resident only)'
+        type: boolean
+        required: false
+        default: true
 
 permissions:
   contents: read
@@ -45,20 +51,25 @@ jobs:
       - run: flutter pub get
 
       - name: Build the admin portal
+        env:
+          ENABLE_RESPONDER: ${{ github.event_name == 'workflow_dispatch' && inputs.enable_responder == false && 'false' || 'true' }}
         run: |
-          flutter build web --release -t lib/main_admin.dart --base-href /capstone3/admin/
+          flutter build web --release -t lib/main_admin.dart --base-href /capstone3/admin/ --dart-define=ENABLE_RESPONDER=$ENABLE_RESPONDER
           mv build/web build/admin_site
 
       - name: Build the responder portal
+        if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.enable_responder == false) }}
         run: |
           flutter build web --release -t lib/main_responder.dart --base-href /capstone3/responder/
           mv build/web build/responder_site
 
-      - name: Build the resident web app, with the portals under /admin/ and /responder/
+      - name: Build the resident web app, with the portals under /admin/ (and /responder/ when enabled)
+        env:
+          ENABLE_RESPONDER: ${{ github.event_name == 'workflow_dispatch' && inputs.enable_responder == false && 'false' || 'true' }}
         run: |
-          flutter build web --release -t lib/main_resident.dart --base-href /capstone3/
+          flutter build web --release -t lib/main_resident.dart --base-href /capstone3/ --dart-define=ENABLE_RESPONDER=$ENABLE_RESPONDER
           mv build/admin_site build/web/admin
-          mv build/responder_site build/web/responder
+          if [ -d build/responder_site ]; then mv build/responder_site build/web/responder; fi
 
       - uses: actions/upload-pages-artifact@v3
         with:

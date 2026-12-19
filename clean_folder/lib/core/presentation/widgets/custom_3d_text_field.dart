@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:community_safety_app/core/presentation/neo/neo_surface.dart';
 import 'package:community_safety_app/core/theme/app_colors.dart';
 
@@ -12,6 +13,8 @@ class Custom3dTextField extends StatefulWidget {
   final bool obscureText;
   final TextInputType keyboardType;
   final int maxLines;
+  final int? maxLength;
+  final List<TextInputFormatter>? inputFormatters;
   final String? Function(String?)? validator;
   final void Function(String)? onChanged;
 
@@ -32,6 +35,8 @@ class Custom3dTextField extends StatefulWidget {
     this.obscureText = false,
     this.keyboardType = TextInputType.text,
     this.maxLines = 1,
+    this.maxLength,
+    this.inputFormatters,
     this.validator,
     this.onChanged,
     this.onGlass = false,
@@ -151,6 +156,8 @@ class _Custom3dTextFieldState extends State<Custom3dTextField>
             obscureText: widget.obscureText,
             keyboardType: widget.keyboardType,
             maxLines: widget.maxLines,
+            maxLength: widget.maxLength,
+            inputFormatters: widget.inputFormatters,
             validator: widget.validator,
             onChanged: widget.onChanged,
             cursorColor: accent,
@@ -187,6 +194,7 @@ class _Custom3dTextFieldState extends State<Custom3dTextField>
                   const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
               filled: true,
               fillColor: Colors.transparent,
+              counterText: widget.maxLength != null ? '' : null,
               border: InputBorder.none,
               enabledBorder: InputBorder.none,
               focusedBorder: InputBorder.none,

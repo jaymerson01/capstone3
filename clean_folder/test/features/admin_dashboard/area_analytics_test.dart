@@ -34,25 +34,25 @@ IncidentEntity report(
 
 void main() {
   final reports = [
-    report('Area 1 - San Jose', 'Theft / Robbery', status: 'resolved', respondMin: 10, resolveMin: 60, rating: 4),
-    report('Area 1 - San Jose', 'Theft / Robbery', status: 'resolved', respondMin: 20, resolveMin: 120, rating: 5),
-    report('Area 1 - San Jose', 'Fire Incident', urgency: 'CRITICAL'),
-    report('Area 2 - Airborne', 'Medical Emergency', status: 'in_progress', respondMin: 5, responder: 'h1'),
+    report('Airport Village', 'Theft / Robbery', status: 'resolved', respondMin: 10, resolveMin: 60, rating: 4),
+    report('Airport Village', 'Theft / Robbery', status: 'resolved', respondMin: 20, resolveMin: 120, rating: 5),
+    report('Airport Village', 'Fire Incident', urgency: 'CRITICAL'),
+    report('Multinational Village', 'Medical Emergency', status: 'in_progress', respondMin: 5, responder: 'h1'),
   ];
 
   test('areas are listed busiest first with their averages', () {
     final rows = AreaAnalytics.byArea(reports);
-    expect(rows.map((r) => r.area), ['Area 1 - San Jose', 'Area 2 - Airborne']);
+    expect(rows.map((r) => r.area), ['Airport Village', 'Multinational Village']);
 
-    final sanJose = rows.first;
-    expect(sanJose.total, 3);
-    expect(sanJose.open, 1);
-    expect(sanJose.critical, 1);
-    expect(sanJose.topCategory, 'Theft / Robbery');
-    expect(sanJose.resolvedShare, closeTo(2 / 3, 0.001));
-    expect(sanJose.avgTimeToRespond, const Duration(minutes: 15));
-    expect(sanJose.avgTimeToResolve, const Duration(minutes: 90));
-    expect(sanJose.avgRating, 4.5);
+    final airport = rows.first;
+    expect(airport.total, 3);
+    expect(airport.open, 1);
+    expect(airport.critical, 1);
+    expect(airport.topCategory, 'Theft / Robbery');
+    expect(airport.resolvedShare, closeTo(2 / 3, 0.001));
+    expect(airport.avgTimeToRespond, const Duration(minutes: 15));
+    expect(airport.avgTimeToResolve, const Duration(minutes: 90));
+    expect(airport.avgRating, 4.5);
     expect(rows.last.avgRating, isNull);
   });
 

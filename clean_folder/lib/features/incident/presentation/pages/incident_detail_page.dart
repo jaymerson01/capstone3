@@ -2,6 +2,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:community_safety_app/core/config/app_config.dart';
 import 'package:community_safety_app/core/theme/app_colors.dart';
 import 'package:community_safety_app/core/presentation/neo/aurora_background.dart';
 import 'package:community_safety_app/core/presentation/neo/glass_card.dart';
@@ -144,7 +145,8 @@ class IncidentDetailPage extends StatelessWidget {
                     IncidentStatusTimeline(incident: currentIncident),
                     SizedBox(height: 16),
                     // 4a. The reporter follows the responder on the way
-                    if (currentIncident.responderStatus == 'on_the_way' &&
+                    if (AppConfig.enableResponderPortal &&
+                        currentIncident.responderStatus == 'on_the_way' &&
                         !currentIncident.isSolved &&
                         currentIncident.reporterId == FirebaseAuth.instance.currentUser?.uid) ...[
                       ResponderLiveMap(incident: currentIncident),

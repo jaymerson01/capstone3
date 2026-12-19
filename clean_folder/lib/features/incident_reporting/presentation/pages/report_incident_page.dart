@@ -45,6 +45,7 @@ import 'package:community_safety_app/core/utils/localized_labels.dart';
 import 'package:community_safety_app/l10n/app_localizations.dart';
 import 'package:community_safety_app/core/presentation/neo/word_safe_text.dart';
 import 'package:community_safety_app/core/utils/moonwalk_area.dart';
+import 'package:community_safety_app/core/utils/ph_phone_formatter.dart';
 import 'package:community_safety_app/core/services/voice_input_service.dart';
 import 'package:community_safety_app/core/theme/app_theme.dart';
 import 'package:community_safety_app/features/incident_reporting/presentation/pages/location_picker_page.dart';
@@ -84,25 +85,13 @@ class _ReportIncidentPageState extends State<ReportIncidentPage> {
   GoogleMapController? _miniMapController;
   bool _isReverseGeocoding = false;
 
-  static const LatLng _defaultMoonwalkCenter = LatLng(14.4851, 121.0116);
-
-  // Note: Quick sectors will be restored once local area/neighborhood names are gathered.
-  /*
-  static const List<Map<String, dynamic>> _quickSectors = [
-    {"name": "Moonwalk Proper", "lat": 14.4851, "lng": 121.0116},
-    {"name": "San Jose (Area 1)", "lat": 14.4895, "lng": 121.0105},
-    {"name": "Airborne (Area 2)", "lat": 14.4835, "lng": 121.0090},
-    {"name": "Multinational (Area 3)", "lat": 14.4940, "lng": 121.0185},
-    {"name": "San Agustin (Area 4)", "lat": 14.4815, "lng": 121.0135},
-    {"name": "Simplicio Cruz", "lat": 14.4862, "lng": 121.0142},
-  ];
-  */
+  static const LatLng _defaultMoonwalkCenter = LatLng(14.4918, 121.0147);
 
   String? _resolvedAddress;
   String? _resolvedSector;
 
   String _selectedComplainant = "self";
-  String _selectedBarangay = "Area 1 - San Jose";
+  String _selectedBarangay = BarangaySectorHelper.recognizedSectors.first;
   
   bool isAiTriageEnabled = false;
   bool _isSubmittingReport = false;
@@ -1076,6 +1065,11 @@ class _ReportIncidentPageState extends State<ReportIncidentPage> {
       case 0:
         if (_isReportingOnBehalf && _victimNameController.text.trim().isEmpty) {
           return _l10n.reportVictimNameRequired;
+        }
+        if (_isReportingOnBehalf &&
+            _victimPhoneController.text.trim().isNotEmpty &&
+            !PhPhoneValidator.isValidMobile(_victimPhoneController.text)) {
+          return _l10n.reportVictimPhoneInvalid;
         }
         if (_selectedIncidentCategory == null) return _l10n.reportCategoryRequired;
         if (_selectedIncidentCategory == 'Other Emergency' && _otherCategoryController.text.trim().isEmpty) {
@@ -2157,6 +2151,8 @@ class _ReportIncidentPageState extends State<ReportIncidentPage> {
             hintText: _l10n.reportVictimPhoneHint,
             prefixIcon: Icons.phone_rounded,
             keyboardType: TextInputType.phone,
+            maxLength: 13,
+            inputFormatters: [PhMobileInputFormatter()],
             inset: true,
           ),
         ],

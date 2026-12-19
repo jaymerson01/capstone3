@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:community_safety_app/core/config/app_config.dart';
 import 'package:community_safety_app/core/presentation/neo/glass_card.dart';
 import 'package:community_safety_app/core/presentation/neo/neo_surface.dart';
 import 'package:community_safety_app/core/theme/app_colors.dart';
@@ -124,8 +125,10 @@ class IncidentStatusTimeline extends StatelessWidget {
       final eta = incident.estimatedResponseTime;
       final responder = incident.assignedResponderName ?? l10n.timelineTheResponder;
       final detail = [
-        if (incident.responderStatus == 'on_the_way') l10n.timelineResponderOnTheWay(responder),
-        if (incident.responderStatus == 'on_scene') l10n.timelineResponderOnScene(responder),
+        if (AppConfig.enableResponderPortal && incident.responderStatus == 'on_the_way')
+          l10n.timelineResponderOnTheWay(responder),
+        if (AppConfig.enableResponderPortal && incident.responderStatus == 'on_scene')
+          l10n.timelineResponderOnScene(responder),
         if (since != null) l10n.timelineSince(formatTime(since)),
         if (eta != null && eta.isNotEmpty) l10n.timelineRespondersOnTheWay(eta),
       ].join(' · ');
